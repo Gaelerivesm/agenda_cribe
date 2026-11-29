@@ -19,6 +19,7 @@ import LogoCribe from '../components/LogoCribe';
 import SelectorEspecialidad from '../components/SelectorEspecialidad';
 import { useAuth, validarPassword } from '../context/AuthContext';
 import { ESPECIALIDADES_TERAPIA } from '../utils/catalogos';
+import { validarNombreUsuario } from '../utils/validaciones';
 import { obtenerPaleta } from '../theme/tema';
 
 type ModoPantalla = 'login' | 'registro' | 'recuperar_solicitar' | 'recuperar_verificar';
@@ -88,6 +89,12 @@ export default function PantallaLogin() {
       !passwordRegistro.trim()
     ) {
       Alert.alert('Faltan campos', 'Por favor completa los campos obligatorios del registro.');
+      return;
+    }
+
+    const validacionUsuario = validarNombreUsuario(usuarioRegistro);
+    if (!validacionUsuario.valido) {
+      Alert.alert('Usuario inválido', validacionUsuario.error);
       return;
     }
 

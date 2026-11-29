@@ -12,3 +12,11 @@ export const ESPECIALIDADES_TERAPIA = [
   'Psicogerontología',
   'Sexología clínica',
 ] as const;
+
+export const OPCIONES_PRONOMBRES = [
+  { label: 'Ella', valor: 'Ella' },
+  { label: 'Él', valor: 'Él' },
+  { label: 'Elle', valor: 'Elle' },
+  { label: 'Sin especificar', valor: '' },
+] as const;
+

@@ -3,6 +3,7 @@ import { useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import { Apariencia } from '../theme/tema';
+import { validarNombreUsuario } from '../utils/validaciones';
 
 export interface Usuario {
   id: string;
@@ -167,6 +168,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   ): Promise<ResultadoAuth> => {
     const email = normalizar(correo);
     const user = normalizar(usuario);
+    const validacionUsuario = validarNombreUsuario(user);
+    if (!validacionUsuario.valido) return { exito: false, error: validacionUsuario.error };
     const phone = telefono.replace(/\D/g, '');
     if (!/^\d{10}$/.test(phone)) return { exito: false, error: 'El teléfono debe tener exactamente 10 dígitos.' };
     if (!validarPassword(password)) return { exito: false, error: 'Usa al menos 8 caracteres, un número, una mayúscula y un símbolo.' };

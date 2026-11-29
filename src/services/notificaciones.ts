@@ -42,8 +42,8 @@ function fechaNacimiento(fecha: string): { mes: number; dia: number } | null {
 export async function sincronizarNotificaciones(citas: Cita[], pacientes: Paciente[]) {
   const permiso = await Notifications.getPermissionsAsync();
   const programadas = await Notifications.getAllScheduledNotificationsAsync();
-  const propias = programadas.filter(item => String(item.content.data?.agendaKey ?? '').startsWith(PREFIJO));
-  await Promise.all(propias.map(item => Notifications.cancelScheduledNotificationAsync(item.identifier)));
+  const propias = programadas.filter((item: any) => String(item.content.data?.agendaKey ?? '').startsWith(PREFIJO));
+  await Promise.all(propias.map((item: any) => Notifications.cancelScheduledNotificationAsync(item.identifier)));
   if (!permiso.granted) return;
 
   const ahora = Date.now();
@@ -89,6 +89,6 @@ export async function sincronizarNotificaciones(citas: Cita[], pacientes: Pacien
 
 export async function cancelarNotificacionesAgenda() {
   const programadas = await Notifications.getAllScheduledNotificationsAsync();
-  const propias = programadas.filter(item => String(item.content.data?.agendaKey ?? '').startsWith(PREFIJO));
-  await Promise.all(propias.map(item => Notifications.cancelScheduledNotificationAsync(item.identifier)));
+  const propias = programadas.filter((item: any) => String(item.content.data?.agendaKey ?? '').startsWith(PREFIJO));
+  await Promise.all(propias.map((item: any) => Notifications.cancelScheduledNotificationAsync(item.identifier)));
 }

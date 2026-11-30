@@ -90,12 +90,12 @@ export const validarCorreo = (correo: string): { valido: boolean; error?: string
   return { valido: true };
 };
 
-/** Conserva como máximo 10 dígitos numéricos y los agrupa como XXX XXX XXXX. */
+/** Conserva como máximo 10 dígitos numéricos y los presenta como XXX-XXX-XXXX. */
 export const formatearTelefono10 = (valor: string): string => {
   const digitos = valor.replace(/\D/g, '').slice(0, 10);
   return digitos
-    .replace(/^(\d{3})(?=\d)/, '$1 ')
-    .replace(/^(\d{3} \d{3})(?=\d)/, '$1 ');
+    .replace(/^(\d{3})(?=\d)/, '$1-')
+    .replace(/^(\d{3}-\d{3})(?=\d)/, '$1-');
 };
 
 const PALABRAS_INAPROPIADAS = new Set([

@@ -1,5 +1,6 @@
+import TouchableHaptico from '../components/TouchableHaptico';
 import React, { useContext, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Modal } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -43,11 +44,11 @@ export default function PantallaNotificaciones() {
       .sort((a, b) => a.dias - b.dias);
 
     return {
-      citasHoy: futuras.filter(c => c.fecha === hoyStr),
-      porConfirmar: futuras.filter(c => !c.confirmada && c.fecha !== hoyStr).slice(0, 10),
-      cumpleanos: cumples,
+      citasHoy: usuarioActual?.notificarCitasHoy === false ? [] : futuras.filter(c => c.fecha === hoyStr),
+      porConfirmar: usuarioActual?.notificarPorConfirmar === false ? [] : futuras.filter(c => !c.confirmada && c.fecha !== hoyStr).slice(0, 10),
+      cumpleanos: usuarioActual?.notificarCumpleanos === false ? [] : cumples,
     };
-  }, [citas, pacientes]);
+  }, [citas, pacientes, usuarioActual]);
 
   const abrirCita = (cita: Cita) => {
     router.push({ pathname: '/notas/[citaId]', params: { citaId: cita.id, modo: 'ver' } });
@@ -81,7 +82,7 @@ export default function PantallaNotificaciones() {
     alPresionar: () => void,
     accion?: { texto: string; alPresionar: () => void }
   ) => (
-    <TouchableOpacity key={clave} style={styles.tarjeta} onPress={alPresionar}>
+    <TouchableHaptico key={clave} style={styles.tarjeta} onPress={alPresionar}>
       <View style={[styles.circuloIcono, { backgroundColor: colorFondo }]}>
         <Ionicons name={icono} size={20} color={colorIcono} />
       </View>
@@ -90,16 +91,17 @@ export default function PantallaNotificaciones() {
         <Text style={styles.detalleTarjeta}>{detalle}</Text>
       </View>
       {accion ? (
-        <TouchableOpacity style={styles.botonAccion} onPress={accion.alPresionar}>
+        <TouchableHaptico style={styles.botonAccion} onPress={accion.alPresionar}>
           <Text style={styles.textoAccion}>{accion.texto}</Text>
-        </TouchableOpacity>
+        </TouchableHaptico>
       ) : (
         <Ionicons name="chevron-forward" size={18} color={paleta.textoSecundario} />
       )}
-    </TouchableOpacity>
+    </TouchableHaptico>
   );
 
-  const hayNotificaciones = citasHoy.length + porConfirmar.length + cumpleanos.length > 0;
+  const hayNotificaciones = usuarioActual?.notificacionesActivas !== false
+    && citasHoy.length + porConfirmar.length + cumpleanos.length > 0;
 
   return (
     <View style={[styles.contenedor, { paddingTop: insets.top + 10 }]}>
@@ -187,20 +189,20 @@ export default function PantallaNotificaciones() {
                 : ''}
             </Text>
             <View style={styles.accionesConfirmacion}>
-              <TouchableOpacity
+              <TouchableHaptico
                 style={styles.botonCancelarConfirmacion}
                 onPress={() => setCitaPendienteConfirmacion(null)}
                 accessibilityRole="button"
               >
                 <Text style={styles.textoCancelarConfirmacion}>Cancelar</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
+              </TouchableHaptico>
+              <TouchableHaptico
                 style={styles.botonAceptarConfirmacion}
                 onPress={confirmarCita}
                 accessibilityRole="button"
               >
                 <Text style={styles.textoAceptarConfirmacion}>Confirmar</Text>
-              </TouchableOpacity>
+              </TouchableHaptico>
             </View>
           </View>
         </View>

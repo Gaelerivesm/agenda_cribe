@@ -1,5 +1,6 @@
+import TouchableHaptico from '../components/TouchableHaptico';
 import React, { useContext, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -96,12 +97,12 @@ export default function PantallaInicio() {
             <Text style={styles.saludo}>Hola, {usuarioActual?.nombre || 'Profesional'}</Text>
             <Text style={styles.subtituloFecha}>{fechaTextoHoy}</Text>
           </View>
-          <TouchableOpacity
+          <TouchableHaptico
             style={styles.avatarBoton}
             onPress={() => router.navigate('/(tabs)/perfil')}
           >
             <Text style={styles.avatarTexto}>{inicialesDoctor}</Text>
-          </TouchableOpacity>
+          </TouchableHaptico>
         </View>
 
         {/* Tarjeta de Resumen: Citas para hoy */}
@@ -128,7 +129,7 @@ export default function PantallaInicio() {
         {/* Sección: Próxima cita */}
         <Text style={styles.seccionTitulo}>Próxima cita</Text>
         {proximaCita ? (
-          <TouchableOpacity style={styles.tarjetaProximaCita} onPress={() => abrirCita(proximaCita)}>
+          <TouchableHaptico style={styles.tarjetaProximaCita} onPress={() => abrirCita(proximaCita)}>
             <View style={styles.filaCabeceraCita}>
               <View style={styles.circuloReloj}>
                 <Ionicons name="time-outline" size={20} color={paleta.primaria} />
@@ -147,7 +148,7 @@ export default function PantallaInicio() {
                 </Text>
               </View>
             </View>
-          </TouchableOpacity>
+          </TouchableHaptico>
         ) : (
           <View style={styles.tarjetaVacia}>
             <Ionicons name="calendar-outline" size={28} color={paleta.textoSecundario} />
@@ -167,7 +168,7 @@ export default function PantallaInicio() {
                 const esHoy = dias === 0;
                 const textoDias = esHoy ? '¡Hoy!' : dias === 1 ? 'Mañana' : `En ${dias} días`;
                 return (
-                  <TouchableOpacity
+                  <TouchableHaptico
                     key={paciente.id}
                     style={[styles.tarjetaCumple, esHoy && styles.tarjetaCumpleHoy]}
                     onPress={() => router.push({ pathname: '/paciente/[pacienteId]', params: { pacienteId: paciente.id } })}
@@ -185,7 +186,7 @@ export default function PantallaInicio() {
                     <Text style={styles.nombreCumple} numberOfLines={1}>{paciente.nombre}</Text>
                     <Text style={styles.detalleCumple}>{fechaCorta(paciente.fechaNacimiento)}</Text>
                     {edad !== null ? <Text style={styles.detalleCumple}>Cumple {edad}</Text> : null}
-                  </TouchableOpacity>
+                  </TouchableHaptico>
                 );
               })}
             </ScrollView>

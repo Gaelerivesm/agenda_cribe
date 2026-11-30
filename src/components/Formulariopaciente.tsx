@@ -1,16 +1,17 @@
+import TouchableHaptico from './TouchableHaptico';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, TextInput, Modal, ScrollView, Pressable,
+  View, Text, StyleSheet, TextInput, Modal, ScrollView, Pressable,
   KeyboardAvoidingView, Platform, Alert, BackHandler,
+  Keyboard,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { Paciente, DatosPaciente } from '../context/PacientesContext';
-import { formatearFecha } from '../context/CitasContext';
 import { contienePalabraInapropiada, fechaLarga, formatearTelefono10, validarCorreo } from '../utils/utilidades';
 import { useAuth } from '../context/AuthContext';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { OPCIONES_PRONOMBRES } from '../utils/catalogos';
+import SelectorCalendario from './SelectorCalendario';
 
 interface Props {
   visible: boolean;
@@ -48,18 +49,6 @@ function FormularioContenido({
     || fechaNacimiento !== (paciente?.fechaNacimiento ?? '')
     || telefono !== formatearTelefono10(paciente?.telefono ?? '')
     || correo !== (paciente?.correo ?? '');
-
-  const alCambiarFecha = (evento: DateTimePickerEvent, valor?: Date) => {
-    if (Platform.OS === 'android') setMostrarSelector(false);
-    if (evento.type === 'dismissed' || !valor) return;
-    setFechaNacimiento(formatearFecha(valor));
-  };
-
-  const parsearFecha = (texto: string): Date => {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
-    if (!m) return new Date();
-    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  };
 
   const guardar = useCallback(() => {
     if (!nombre.trim()) {
@@ -131,19 +120,19 @@ function FormularioContenido({
   }, [intentarCerrar]);
 
   return (
-    <Pressable style={styles.contenedor} onPress={evento => evento.stopPropagation()}>
+    <Pressable style={styles.contenedor} onPress={Keyboard.dismiss}>
       <ScrollView
         contentContainerStyle={styles.scrollContenido}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode="none"
         automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
       >
           <View style={styles.header}>
             <Text style={styles.titulo}>{paciente ? 'Editar paciente' : 'Nuevo paciente'}</Text>
-            <TouchableOpacity onPress={intentarCerrar} accessibilityLabel="Cerrar ventana">
+            <TouchableHaptico onPress={intentarCerrar} accessibilityLabel="Cerrar ventana">
               <Ionicons name="close" size={24} color={paleta.textoSecundario} />
-            </TouchableOpacity>
+            </TouchableHaptico>
           </View>
           <Text style={styles.label}>Nombre completo *</Text>
           <TextInput style={styles.input} value={nombre} onChangeText={setNombre} placeholder="Nombre del paciente" placeholderTextColor={paleta.textoSecundario} />
@@ -153,7 +142,7 @@ function FormularioContenido({
             {OPCIONES_PRONOMBRES.map(opcion => {
               const activo = pronombres.trim().toLowerCase() === opcion.valor.toLowerCase();
               return (
-                <TouchableOpacity
+                <TouchableHaptico
                   key={opcion.label}
                   style={[styles.botonPronombre, activo && styles.botonPronombreActivo]}
                   onPress={() => setPronombres(activo && opcion.valor !== '' ? '' : opcion.valor)}
@@ -163,14 +152,14 @@ function FormularioContenido({
                   <Text style={[styles.textoPronombre, activo && styles.textoPronombreActivo]}>
                     {opcion.label}
                   </Text>
-                </TouchableOpacity>
+                </TouchableHaptico>
               );
             })}
           </View>
 
           <Text style={styles.label}>Fecha de nacimiento</Text>
           <View style={styles.filaFecha}>
-            <TouchableOpacity
+            <TouchableHaptico
               style={[styles.input, styles.campoFecha, mostrarSelector && styles.campoActivo]}
               onPress={() => setMostrarSelector(!mostrarSelector)}
             >
@@ -178,33 +167,22 @@ function FormularioContenido({
               <Text style={fechaNacimiento ? styles.textoFecha : styles.textoPlaceholder}>
                 {fechaNacimiento ? fechaLarga(fechaNacimiento) : 'Opcional'}
               </Text>
-            </TouchableOpacity>
+            </TouchableHaptico>
             {fechaNacimiento ? (
-              <TouchableOpacity style={styles.botonLimpiar} onPress={() => setFechaNacimiento('')}>
+              <TouchableHaptico style={styles.botonLimpiar} onPress={() => setFechaNacimiento('')}>
                 <Ionicons name="close-circle" size={18} color={paleta.textoSecundario} />
-              </TouchableOpacity>
+              </TouchableHaptico>
             ) : null}
           </View>
 
           {mostrarSelector ? (
-            <View style={styles.pickerContenedor}>
-              <DateTimePicker
-                value={fechaNacimiento ? parsearFecha(fechaNacimiento) : new Date(2000, 0, 1)}
-                mode="date"
-                maximumDate={new Date()}
-                locale="es-MX"
-                display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                accentColor={paleta.primaria}
-                themeVariant={paleta.esOscuro ? 'dark' : 'light'}
-                textColor={paleta.texto}
-                onChange={alCambiarFecha}
-              />
-              {Platform.OS === 'ios' ? (
-                <TouchableOpacity style={styles.botonListo} onPress={() => setMostrarSelector(false)}>
-                  <Text style={styles.textoListo}>Listo</Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
+            <SelectorCalendario
+              value={fechaNacimiento}
+              onChange={valor => { setFechaNacimiento(valor); setMostrarSelector(false); }}
+              maximumDate={new Date()}
+              initialDate={new Date(2000, 0, 1)}
+              paleta={paleta}
+            />
           ) : null}
 
           <Text style={styles.label}>Teléfono (10 dígitos)</Text>
@@ -229,9 +207,9 @@ function FormularioContenido({
             autoCapitalize="none"
           />
 
-          <TouchableOpacity style={styles.botonGuardar} onPress={guardar}>
+          <TouchableHaptico style={styles.botonGuardar} onPress={guardar}>
             <Text style={styles.textoGuardar}>Guardar paciente</Text>
-          </TouchableOpacity>
+          </TouchableHaptico>
       </ScrollView>
     </Pressable>
   );
@@ -294,9 +272,6 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   textoFecha: { color: paleta.texto, fontSize: 14 },
   textoPlaceholder: { color: paleta.textoSecundario, fontSize: 14 },
   botonLimpiar: { position: 'absolute', right: 12, top: 14 },
-  pickerContenedor: { marginBottom: 14, padding: 10, backgroundColor: paleta.inputFondo, borderRadius: 16 },
-  botonListo: { alignItems: 'center', padding: 8 },
-  textoListo: { color: paleta.primaria, fontWeight: 'bold' },
   botonGuardar: { alignItems: 'center', backgroundColor: paleta.primaria, padding: 15, borderRadius: 14, marginTop: 8 },
   textoGuardar: { color: colorTextoContraste(paleta.primaria), fontSize: 15, fontWeight: 'bold' },
 });

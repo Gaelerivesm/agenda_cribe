@@ -1,9 +1,9 @@
+import TouchableHaptico from '../components/TouchableHaptico';
 import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
   StyleSheet,
   Alert,
   ScrollView,
@@ -90,9 +90,7 @@ export default function PantallaLogin() {
       !usuarioRegistro.trim() ||
       !correoRegistro.trim() ||
       !telefonoRegistro.trim() ||
-      !passwordRegistro.trim() ||
-      !preguntaRegistro.trim() ||
-      !respuestaRegistro.trim()
+      !passwordRegistro.trim()
     ) {
       Alert.alert('Faltan campos', 'Por favor completa los campos obligatorios del registro.');
       return;
@@ -232,7 +230,7 @@ export default function PantallaLogin() {
           { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 },
         ]}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode="none"
         automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
       >
@@ -274,7 +272,7 @@ export default function PantallaLogin() {
                 onChangeText={setPasswordLogin}
                 secureTextEntry={!mostrarPassLogin}
               />
-              <TouchableOpacity
+              <TouchableHaptico
                 onPress={() => setMostrarPassLogin(!mostrarPassLogin)}
                 style={styles.botonOjo}
               >
@@ -283,28 +281,28 @@ export default function PantallaLogin() {
                   size={20}
                   color="#6b7280"
                 />
-              </TouchableOpacity>
+              </TouchableHaptico>
             </View>
 
-            <TouchableOpacity
+            <TouchableHaptico
               onPress={() => setModo('recuperar_solicitar')}
               style={styles.olvideBoton}
             >
               <Text style={styles.textoOlvide}>¿Olvidaste tu contraseña?</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => { setIdentificadorRecuperar(''); setCorreoEncontrado(''); setModo('recuperar_correo'); }} style={styles.olvideBoton}>
+            </TouchableHaptico>
+            <TouchableHaptico onPress={() => { setIdentificadorRecuperar(''); setCorreoEncontrado(''); setModo('recuperar_correo'); }} style={styles.olvideBoton}>
               <Text style={styles.textoOlvide}>¿Olvidaste tu correo electrónico?</Text>
-            </TouchableOpacity>
+            </TouchableHaptico>
 
-            <TouchableOpacity style={styles.botonPrincipal} onPress={manejarEntrar}>
+            <TouchableHaptico style={styles.botonPrincipal} onPress={manejarEntrar}>
               <Text style={styles.textoBotonPrincipal}>Entrar a mi agenda</Text>
-            </TouchableOpacity>
+            </TouchableHaptico>
 
             <View style={styles.filaPie}>
               <Text style={styles.textoPie}>¿No tienes cuenta? </Text>
-              <TouchableOpacity onPress={() => setModo('registro')}>
+              <TouchableHaptico onPress={() => setModo('registro')}>
                 <Text style={styles.enlacePie}>Crear cuenta</Text>
-              </TouchableOpacity>
+              </TouchableHaptico>
             </View>
           </View>
         )}
@@ -380,11 +378,6 @@ export default function PantallaLogin() {
             <Text style={styles.etiquetaCampo}>Especialidad</Text>
             <SelectorEspecialidad value={especialidadRegistro} onChange={setEspecialidadRegistro} paleta={paleta} />
 
-            <Text style={styles.etiquetaCampo}>Pregunta de seguridad *</Text>
-            <TextInput style={styles.inputSuelto} value={preguntaRegistro} onChangeText={setPreguntaRegistro} placeholder="Ej. ¿Cuál era el nombre de mi primera escuela?" placeholderTextColor={paleta.textoSecundario} maxLength={100} />
-            <Text style={styles.etiquetaCampo}>Respuesta de seguridad *</Text>
-            <TextInput style={styles.inputSuelto} value={respuestaRegistro} onChangeText={setRespuestaRegistro} placeholder="Escribe una respuesta que recuerdes" placeholderTextColor={paleta.textoSecundario} maxLength={80} autoCapitalize="none" />
-
             <Text style={styles.etiquetaCampo}>Contraseña segura *</Text>
             <View style={styles.cajaInput}>
               <Ionicons name="lock-closed-outline" size={20} color={paleta.textoSecundario} style={styles.iconoInput} />
@@ -396,7 +389,7 @@ export default function PantallaLogin() {
                 onChangeText={setPasswordRegistro}
                 secureTextEntry={!mostrarPassRegistro}
               />
-              <TouchableOpacity
+              <TouchableHaptico
                 onPress={() => setMostrarPassRegistro(mostrar => !mostrar)}
                 style={styles.botonOjo}
                 accessibilityRole="button"
@@ -407,7 +400,7 @@ export default function PantallaLogin() {
                   size={20}
                   color={paleta.textoSecundario}
                 />
-              </TouchableOpacity>
+              </TouchableHaptico>
             </View>
             <View style={styles.listaRequisitos}>
               {reglasPassword.map(regla => (
@@ -429,20 +422,26 @@ export default function PantallaLogin() {
                 onChangeText={setConfirmarPassRegistro}
                 secureTextEntry={!mostrarConfirmarPassRegistro}
               />
-              <TouchableOpacity onPress={() => setMostrarConfirmarPassRegistro(mostrar => !mostrar)} style={styles.botonOjo} accessibilityRole="button" accessibilityLabel={mostrarConfirmarPassRegistro ? 'Ocultar contraseña de confirmación' : 'Mostrar contraseña de confirmación'}>
+              <TouchableHaptico onPress={() => setMostrarConfirmarPassRegistro(mostrar => !mostrar)} style={styles.botonOjo} accessibilityRole="button" accessibilityLabel={mostrarConfirmarPassRegistro ? 'Ocultar contraseña de confirmación' : 'Mostrar contraseña de confirmación'}>
                 <Ionicons name={mostrarConfirmarPassRegistro ? 'eye-off-outline' : 'eye-outline'} size={20} color={paleta.textoSecundario} />
-              </TouchableOpacity>
+              </TouchableHaptico>
             </View>
 
-            <TouchableOpacity style={styles.botonPrincipal} onPress={manejarCrearCuenta}>
+            <Text style={styles.etiquetaCampo}>Pregunta de seguridad (opcional)</Text>
+            <Text style={styles.descripcionModo}>Completa ambos campos para habilitar la recuperación de contraseña; puedes dejarlos vacíos.</Text>
+            <TextInput style={styles.inputSuelto} value={preguntaRegistro} onChangeText={setPreguntaRegistro} placeholder="Ej. ¿Cuál era el nombre de mi primera escuela?" placeholderTextColor={paleta.textoSecundario} maxLength={100} />
+            <Text style={styles.etiquetaCampo}>Respuesta de seguridad (opcional)</Text>
+            <TextInput style={styles.inputSuelto} value={respuestaRegistro} onChangeText={setRespuestaRegistro} placeholder="Escribe una respuesta que recuerdes" placeholderTextColor={paleta.textoSecundario} maxLength={80} autoCapitalize="none" />
+
+            <TouchableHaptico style={styles.botonPrincipal} onPress={manejarCrearCuenta}>
               <Text style={styles.textoBotonPrincipal}>Registrarme</Text>
-            </TouchableOpacity>
+            </TouchableHaptico>
 
             <View style={styles.filaPie}>
               <Text style={styles.textoPie}>¿Ya tienes cuenta? </Text>
-              <TouchableOpacity onPress={() => setModo('login')}>
+              <TouchableHaptico onPress={() => setModo('login')}>
                 <Text style={styles.enlacePie}>Iniciar sesión</Text>
-              </TouchableOpacity>
+              </TouchableHaptico>
             </View>
           </View>
         )}
@@ -470,16 +469,16 @@ export default function PantallaLogin() {
               />
             </View>
 
-            <TouchableOpacity style={styles.botonPrincipal} onPress={manejarSolicitarCodigo}>
+            <TouchableHaptico style={styles.botonPrincipal} onPress={manejarSolicitarCodigo}>
               <Text style={styles.textoBotonPrincipal}>Ver pregunta</Text>
-            </TouchableOpacity>
+            </TouchableHaptico>
 
-            <TouchableOpacity
+            <TouchableHaptico
               style={styles.botonSecundarioTexto}
               onPress={() => setModo('login')}
             >
               <Text style={styles.textoBotonSecundario}>Volver al inicio de sesión</Text>
-            </TouchableOpacity>
+            </TouchableHaptico>
           </View>
         )}
 
@@ -493,8 +492,8 @@ export default function PantallaLogin() {
               <TextInput style={styles.input} value={identificadorRecuperar} onChangeText={setIdentificadorRecuperar} placeholder="Usuario o teléfono" placeholderTextColor={paleta.textoSecundario} autoCapitalize="none" />
             </View>
             {correoEncontrado ? <Text style={styles.descripcionModo}>El correo de tu cuenta es: <Text style={{ color: paleta.texto, fontWeight: '700' }}>{correoEncontrado}</Text></Text> : null}
-            <TouchableOpacity style={styles.botonPrincipal} onPress={() => { void manejarOlvidoCorreo(); }}><Text style={styles.textoBotonPrincipal}>Buscar mi correo</Text></TouchableOpacity>
-            <TouchableOpacity style={styles.botonSecundarioTexto} onPress={() => setModo('login')}><Text style={styles.textoBotonSecundario}>Volver al inicio de sesión</Text></TouchableOpacity>
+            <TouchableHaptico style={styles.botonPrincipal} onPress={() => { void manejarOlvidoCorreo(); }}><Text style={styles.textoBotonPrincipal}>Buscar mi correo</Text></TouchableHaptico>
+            <TouchableHaptico style={styles.botonSecundarioTexto} onPress={() => setModo('login')}><Text style={styles.textoBotonSecundario}>Volver al inicio de sesión</Text></TouchableHaptico>
           </View>
         )}
 
@@ -551,16 +550,16 @@ export default function PantallaLogin() {
               />
             </View>
 
-            <TouchableOpacity style={styles.botonPrincipal} onPress={manejarRestablecerClave}>
+            <TouchableHaptico style={styles.botonPrincipal} onPress={manejarRestablecerClave}>
               <Text style={styles.textoBotonPrincipal}>Actualizar Contraseña</Text>
-            </TouchableOpacity>
+            </TouchableHaptico>
 
-            <TouchableOpacity
+            <TouchableHaptico
               style={styles.botonSecundarioTexto}
               onPress={() => setModo('recuperar_solicitar')}
             >
               <Text style={styles.textoBotonSecundario}>Atrás</Text>
-            </TouchableOpacity>
+            </TouchableHaptico>
           </View>
         )}
       </ScrollView>
@@ -670,9 +669,9 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   textoRequisito: { fontSize: 12, color: paleta.textoSecundario },
   requisitoCumplido: { color: '#15803D' },
   olvideBoton: {
-    alignSelf: 'flex-end',
-    marginTop: 10,
-    marginBottom: 16,
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    marginBottom: 4,
   },
   textoOlvide: {
     fontSize: 13,

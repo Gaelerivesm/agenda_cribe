@@ -1,5 +1,6 @@
+import TouchableHaptico from './TouchableHaptico';
 import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ESPECIALIDADES_TERAPIA } from '../utils/catalogos';
 import { Tema } from '../theme/tema';
@@ -23,25 +24,25 @@ export default function SelectorEspecialidad({ value, onChange, paleta, placehol
 
   return (
     <>
-      <TouchableOpacity style={[styles.selector, style]} onPress={() => setVisible(true)} accessibilityRole="button">
+      <TouchableHaptico style={[styles.selector, style]} onPress={() => setVisible(true)} accessibilityRole="button">
         <Text style={value ? styles.valor : styles.placeholder}>{value || placeholder}</Text>
         <Ionicons name="chevron-down" size={18} color={paleta.textoSecundario} />
-      </TouchableOpacity>
+      </TouchableHaptico>
       <Modal visible={visible} transparent animationType="fade" onRequestClose={() => setVisible(false)}>
         <Pressable style={styles.fondo} onPress={() => setVisible(false)}>
           <Pressable style={styles.tarjeta} onPress={event => event.stopPropagation()}>
             <View style={styles.encabezado}>
               <Text style={styles.titulo}>Especialidad</Text>
-              <TouchableOpacity onPress={() => setVisible(false)} accessibilityLabel="Cerrar especialidades">
+              <TouchableHaptico onPress={() => setVisible(false)} accessibilityLabel="Cerrar especialidades">
                 <Ionicons name="close" size={22} color={paleta.textoSecundario} />
-              </TouchableOpacity>
+              </TouchableHaptico>
             </View>
             <ScrollView style={styles.lista} keyboardShouldPersistTaps="handled">
               {ESPECIALIDADES_TERAPIA.map(especialidad => (
-                <TouchableOpacity key={especialidad} style={styles.fila} onPress={() => seleccionar(especialidad)}>
+                <TouchableHaptico key={especialidad} style={styles.fila} onPress={() => seleccionar(especialidad)}>
                   <Text style={styles.nombre}>{especialidad}</Text>
                   {value === especialidad ? <Ionicons name="checkmark" size={18} color={paleta.primaria} /> : null}
-                </TouchableOpacity>
+                </TouchableHaptico>
               ))}
             </ScrollView>
           </Pressable>

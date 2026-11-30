@@ -26,7 +26,12 @@ function Rutas() {
     }
     if (citas?.cargando || pacientes?.cargando || !citas || !pacientes) return;
     const sincronizar = () => {
-      void sincronizarNotificaciones(citas.citas, pacientes.pacientes)
+      void sincronizarNotificaciones(citas.citas, pacientes.pacientes, {
+        activas: usuarioActual.notificacionesActivas,
+        citasHoy: usuarioActual.notificarCitasHoy,
+        porConfirmar: usuarioActual.notificarPorConfirmar,
+        cumpleanos: usuarioActual.notificarCumpleanos,
+      })
         .then(resultado => { if (resultado.omitidas > 0) console.warn(`No se programaron ${resultado.omitidas} recordatorios por el límite del sistema.`); })
         .catch(error => console.error('No se pudieron sincronizar los recordatorios', error));
     };
@@ -77,6 +82,8 @@ function Rutas() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="paciente/[pacienteId]" options={{ presentation: 'card' }} />
         <Stack.Screen name="notas/[citaId]" options={{ presentation: 'card' }} />
+        <Stack.Screen name="seguridad" options={{ presentation: 'card' }} />
+        <Stack.Screen name="configuracion-notificaciones" options={{ presentation: 'card' }} />
       </Stack>
     </>
   );

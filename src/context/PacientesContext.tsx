@@ -9,7 +9,6 @@ export interface Paciente {
   telefono: string;
   correo: string;
   pronombres?: string;
-  archivado?: boolean;
 }
 
 export type DatosPaciente = Omit<Paciente, 'id'>;
@@ -21,13 +20,18 @@ interface PacientesContextType {
   agregarPaciente: (datos: DatosPaciente) => string;
   editarPaciente: (id: string, datos: DatosPaciente) => void;
   eliminarPaciente: (id: string) => void;
-  archivarPaciente: (id: string) => void;
-  restaurarPaciente: (id: string) => void;
 }
 
 const CLAVE_ALMACENAMIENTO = 'agenda_cribe_pacientes_v2';
 const CLAVE_ANTIGUA = 'agenda_cribe_pacientes_v1';
 const CLAVE_DUENO_ANTIGUO = 'agenda_cribe_pacientes_dueno_v1';
+
+const limpiarArchivados = (valor: unknown): Paciente[] =>
+  Array.isArray(valor)
+    ? (valor as (Paciente & { archivado?: boolean })[])
+      .filter(paciente => paciente.archivado !== true)
+      .map(({ archivado: _archivado, ...paciente }) => paciente)
+    : [];
 
 const parsearNacimiento = (fecha: string) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);
@@ -79,7 +83,12 @@ export const PacientesProvider = ({ children }: { children: ReactNode }) => {
       const guardado = await AsyncStorage.getItem(claveUsuario);
       if (token !== cargaToken.current) return;
       if (guardado) {
-        setPacientes(JSON.parse(guardado));
+        const pacientesGuardados = JSON.parse(guardado) as (Paciente & { archivado?: boolean })[];
+        const activos = pacientesGuardados
+          .filter(paciente => paciente.archivado !== true)
+          .map(({ archivado: _archivado, ...paciente }) => paciente);
+        setPacientes(activos);
+        await AsyncStorage.setItem(claveUsuario, JSON.stringify(activos));
       } else {
         const [duenoAntiguo, antiguo] = await Promise.all([
           AsyncStorage.getItem(CLAVE_DUENO_ANTIGUO),
@@ -87,11 +96,12 @@ export const PacientesProvider = ({ children }: { children: ReactNode }) => {
         ]);
         if (token !== cargaToken.current) return;
         if (!duenoAntiguo && antiguo) {
-          await AsyncStorage.setItem(claveUsuario, antiguo);
+          const pacientesMigrados = limpiarArchivados(JSON.parse(antiguo));
+          await AsyncStorage.setItem(claveUsuario, JSON.stringify(pacientesMigrados));
           if (token !== cargaToken.current) return;
           await AsyncStorage.setItem(CLAVE_DUENO_ANTIGUO, id);
           if (token !== cargaToken.current) return;
-          setPacientes(JSON.parse(antiguo));
+          setPacientes(pacientesMigrados);
         } else {
           setPacientes([]);
         }
@@ -155,14 +165,6 @@ export const PacientesProvider = ({ children }: { children: ReactNode }) => {
     setPacientes(prev => prev.filter(p => p.id !== id));
   }, []);
 
-  const archivarPaciente = useCallback((id: string) => {
-    setPacientes(prev => prev.map(p => p.id === id ? { ...p, archivado: true } : p));
-  }, []);
-
-  const restaurarPaciente = useCallback((id: string) => {
-    setPacientes(prev => prev.map(p => p.id === id ? { ...p, archivado: false } : p));
-  }, []);
-
   const valor = useMemo(() => ({
     pacientes: usuarioId && usuarioDatosId === usuarioId ? pacientes : [],
     cargando: cargando || Boolean(usuarioId && usuarioDatosId !== usuarioId),
@@ -170,9 +172,7 @@ export const PacientesProvider = ({ children }: { children: ReactNode }) => {
     agregarPaciente,
     editarPaciente,
     eliminarPaciente,
-    archivarPaciente,
-    restaurarPaciente,
-  }), [pacientes, cargando, usuarioId, usuarioDatosId, recargar, agregarPaciente, editarPaciente, eliminarPaciente, archivarPaciente, restaurarPaciente]);
+  }), [pacientes, cargando, usuarioId, usuarioDatosId, recargar, agregarPaciente, editarPaciente, eliminarPaciente]);
 
   return <PacientesContext.Provider value={valor}>{children}</PacientesContext.Provider>;
 };

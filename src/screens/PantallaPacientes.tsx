@@ -1,5 +1,6 @@
+import TouchableHaptico from '../components/TouchableHaptico';
 import React, { useContext, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, TextInput, FlatList, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, TextInput, FlatList, KeyboardAvoidingView, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -27,7 +28,6 @@ export default function PantallaPacientes() {
   const [busqueda, setBusqueda] = useState('');
   const [modalVisible, setModalVisible] = useState(false);
   const [modalCitaVisible, setModalCitaVisible] = useState(false);
-  const [mostrarArchivados, setMostrarArchivados] = useState(false);
 
   const proximaCitaPorPaciente = useMemo(() => {
     const ahora = marcaAhora();
@@ -45,15 +45,14 @@ export default function PantallaPacientes() {
   const lista = useMemo(() => {
     const termino = normalizarNombre(busqueda);
     return pacientes
-      .filter(p => Boolean(p.archivado) === mostrarArchivados)
       .filter(p => normalizarNombre(p.nombre).includes(termino))
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-  }, [pacientes, busqueda, mostrarArchivados]);
+  }, [pacientes, busqueda]);
 
   const renderPaciente = ({ item }: { item: Paciente }) => {
     const proxima = proximaCitaPorPaciente[item.id] ?? proximaCitaPorPaciente[normalizarNombre(item.nombre)];
     return (
-      <TouchableOpacity
+      <TouchableHaptico
         style={styles.tarjeta}
         onPress={() => router.push({ pathname: '/paciente/[pacienteId]', params: { pacienteId: item.id } })}
       >
@@ -67,7 +66,7 @@ export default function PantallaPacientes() {
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={20} color={paleta.textoSecundario} />
-      </TouchableOpacity>
+      </TouchableHaptico>
     );
   };
 
@@ -75,16 +74,7 @@ export default function PantallaPacientes() {
     <View style={[styles.contenedor, { paddingTop: insets.top + 10 }]}>
       <View style={styles.encabezado}>
         <Text style={styles.titulo}>Pacientes</Text>
-        <Text style={styles.contador}>{busqueda.trim() ? `${lista.length} resultados` : `${pacientes.filter(p => Boolean(p.archivado) === mostrarArchivados).length} ${mostrarArchivados ? 'archivados' : 'en total'}`}</Text>
-      </View>
-
-      <View style={styles.filtroArchivados}>
-        <TouchableOpacity style={[styles.botonFiltro, !mostrarArchivados && styles.botonFiltroActivo]} onPress={() => setMostrarArchivados(false)} accessibilityRole="button" accessibilityState={{ selected: !mostrarArchivados }}>
-          <Text style={[styles.textoFiltro, !mostrarArchivados && styles.textoFiltroActivo]}>Activos</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={[styles.botonFiltro, mostrarArchivados && styles.botonFiltroActivo]} onPress={() => setMostrarArchivados(true)} accessibilityRole="button" accessibilityState={{ selected: mostrarArchivados }}>
-          <Text style={[styles.textoFiltro, mostrarArchivados && styles.textoFiltroActivo]}>Archivados</Text>
-        </TouchableOpacity>
+        <Text style={styles.contador}>{busqueda.trim() ? `${lista.length} resultados` : `${pacientes.length} en total`}</Text>
       </View>
 
       <KeyboardAvoidingView style={styles.areaLista} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
@@ -99,9 +89,9 @@ export default function PantallaPacientes() {
             autoCorrect={false}
           />
           {busqueda.length > 0 ? (
-            <TouchableOpacity onPress={() => setBusqueda('')}>
+            <TouchableHaptico onPress={() => setBusqueda('')}>
               <Ionicons name="close-circle" size={18} color={paleta.textoSecundario} />
-            </TouchableOpacity>
+            </TouchableHaptico>
           ) : null}
         </View>
 
@@ -114,7 +104,7 @@ export default function PantallaPacientes() {
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
             <Text style={styles.vacio}>
-              {busqueda.length > 0 ? 'No se encontraron pacientes.' : mostrarArchivados ? 'No hay pacientes archivados.' : 'Aún no tienes pacientes registrados.'}
+              {busqueda.length > 0 ? 'No se encontraron pacientes.' : 'Aún no tienes pacientes registrados.'}
             </Text>
           }
         />
@@ -147,11 +137,6 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   },
   titulo: { fontSize: 26, fontWeight: 'bold', color: paleta.texto },
   contador: { fontSize: 13, color: paleta.textoSecundario, fontWeight: '500' },
-  filtroArchivados: { flexDirection: 'row', backgroundColor: paleta.inputFondo, borderRadius: 14, padding: 3, marginHorizontal: 20, marginBottom: 12 },
-  botonFiltro: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 42, borderRadius: 11 },
-  botonFiltroActivo: { backgroundColor: paleta.tarjeta, elevation: 2 },
-  textoFiltro: { color: paleta.textoSecundario, fontSize: 13, fontWeight: '600' },
-  textoFiltroActivo: { color: paleta.primaria, fontWeight: '700' },
   buscador: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -1,15 +1,19 @@
+import TouchableHaptico from './TouchableHaptico';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
-  Switch, Text, TextInput, TouchableOpacity, View,
+  Alert, KeyboardAvoidingView, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet,
+  Switch, Text, TextInput, View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Cita, CitasContext, formatearFecha } from '../context/CitasContext';
 import { PacientesContext, DatosPaciente, Paciente } from '../context/PacientesContext';
 import FormularioPaciente from './Formulariopaciente';
+import SelectorHora from './SelectorHora';
+import SelectorCalendario from './SelectorCalendario';
 import { fechaLarga, normalizarNombre } from '../utils/utilidades';
 import { useAuth } from '../context/AuthContext';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
+import { reproducirHaptico } from '../utils/retroalimentacion';
 
 interface Props {
   visible: boolean;
@@ -50,19 +54,20 @@ function AgendarCitaContenido({
 }: ContenidoProps) {
   const citasContext = useContext(CitasContext);
   const pacientesContext = useContext(PacientesContext);
+  const { usuarioActual } = useAuth();
   if (!citasContext || !pacientesContext) throw new Error('Los contextos no están disponibles');
   const { citas, agregarCita, editarCita, eliminarCita } = citasContext;
   const { pacientes, agregarPaciente } = pacientesContext;
 
   const [fecha, setFecha] = useState(cita?.fecha ?? fechaInicial);
   const [hora, setHora] = useState(cita?.hora ?? '');
+  const [horaValida, setHoraValida] = useState(true);
   const [paciente, setPaciente] = useState(cita?.paciente ?? pacienteInicial ?? '');
   const [pacienteId, setPacienteId] = useState(cita?.pacienteId ?? '');
   const [tipo, setTipo] = useState(cita?.tipo ?? '');
   const [notas, setNotas] = useState(cita?.notas ?? '');
   const [confirmada, setConfirmada] = useState(cita?.confirmada ?? false);
   const [selectorFechaHora, setSelectorFechaHora] = useState<'fecha' | 'hora' | null>(null);
-  const [mesCalendario, setMesCalendario] = useState(() => parsearFecha(cita?.fecha ?? fechaInicial) ?? new Date());
   const [listaPacientesVisible, setListaPacientesVisible] = useState(false);
   const [busquedaActiva, setBusquedaActiva] = useState(false);
   const [busqueda, setBusqueda] = useState('');
@@ -72,20 +77,9 @@ function AgendarCitaContenido({
   const pacientesFiltrados = useMemo(() => {
     const termino = normalizarNombre(busqueda);
     return pacientes
-      .filter(p => !p.archivado)
       .filter(p => !busquedaActiva || normalizarNombre(p.nombre).includes(termino))
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   }, [pacientes, busqueda, busquedaActiva]);
-
-  const cambiarMes = (delta: number) => setMesCalendario(mes => new Date(mes.getFullYear(), mes.getMonth() + delta, 1));
-  const desplazamientoInicioMes = new Date(mesCalendario.getFullYear(), mesCalendario.getMonth(), 1).getDay();
-  const totalDiasMes = new Date(mesCalendario.getFullYear(), mesCalendario.getMonth() + 1, 0).getDate();
-  const celdasCalendario: (number | null)[] = [
-    ...Array.from({ length: desplazamientoInicioMes }, () => null),
-    ...Array.from({ length: totalDiasMes }, (_, index) => index + 1),
-  ];
-  while (celdasCalendario.length % 7 !== 0) celdasCalendario.push(null);
-  const horasDisponibles = Array.from({ length: 96 }, (_, index) => `${String(Math.floor(index / 4)).padStart(2, '0')}:${String((index % 4) * 15).padStart(2, '0')}`);
 
   const guardar = useCallback(() => {
     if (!paciente.trim()) {
@@ -96,8 +90,8 @@ function AgendarCitaContenido({
       Alert.alert('Falta información', 'Selecciona una fecha válida para la cita.');
       return;
     }
-    if (!hora) {
-      Alert.alert('Falta información', 'Selecciona la hora de la cita.');
+    if (!hora || !horaValida) {
+      Alert.alert('Hora inválida', 'Selecciona o escribe una hora válida.');
       return;
     }
     const datos = {
@@ -137,7 +131,7 @@ function AgendarCitaContenido({
       return;
     }
     confirmarGuardado();
-  }, [agregarCita, agregarPaciente, cita, citas, confirmada, editarCita, fecha, hora, notas, onCerrar, onGuardarCita, paciente, pacienteId, pacientes, tipo]);
+  }, [agregarCita, agregarPaciente, cita, citas, confirmada, editarCita, fecha, hora, horaValida, notas, onCerrar, onGuardarCita, paciente, pacienteId, pacientes, tipo]);
 
   const hayCambios = fecha !== (cita?.fecha ?? fechaInicial)
     || hora !== (cita?.hora ?? '')
@@ -191,66 +185,41 @@ function AgendarCitaContenido({
 
   return (
     <>
-      <Pressable style={styles.contenedor} onPress={evento => evento.stopPropagation()}>
+      <Pressable style={styles.contenedor} onPress={Keyboard.dismiss}>
         <ScrollView
-          style={styles.scrollVista}
           contentContainerStyle={styles.scrollContenido}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
+          keyboardDismissMode="none"
           automaticallyAdjustKeyboardInsets
           showsVerticalScrollIndicator={false}
         >
             <View style={styles.header}>
               <Text style={styles.titulo}>{cita ? 'Editar cita' : 'Nueva cita'}</Text>
-              <TouchableOpacity style={styles.botonCerrar} onPress={intentarSalir} accessibilityRole="button" accessibilityLabel="Cerrar formulario y revisar cambios">
+              <TouchableHaptico style={styles.botonCerrar} onPress={intentarSalir} accessibilityRole="button" accessibilityLabel="Cerrar formulario y revisar cambios">
                 <Ionicons name="close" size={24} color={paleta.textoSecundario} />
-              </TouchableOpacity>
+              </TouchableHaptico>
             </View>
 
             <View style={styles.filaCampos}>
               <View style={styles.mitad}>
                 <Text style={styles.label}>Fecha *</Text>
-                <TouchableOpacity style={styles.selector} onPress={() => setSelectorFechaHora(selectorFechaHora === 'fecha' ? null : 'fecha')}>
+                <TouchableHaptico style={styles.selector} onPress={() => setSelectorFechaHora(selectorFechaHora === 'fecha' ? null : 'fecha')}>
                   <Ionicons name="calendar-outline" size={18} color={paleta.primaria} />
                   <Text style={styles.valorSelector}>{fechaLarga(fecha)}</Text>
-                </TouchableOpacity>
+                </TouchableHaptico>
               </View>
               <View style={styles.mitad}>
                 <Text style={styles.label}>Hora *</Text>
-                <TouchableOpacity style={styles.selector} onPress={() => setSelectorFechaHora(selectorFechaHora === 'hora' ? null : 'hora')}>
+                <TouchableHaptico style={[styles.selector, !horaValida && styles.selectorInvalido]} onPress={() => setSelectorFechaHora(selectorFechaHora === 'hora' ? null : 'hora')}>
                   <Ionicons name="time-outline" size={18} color={paleta.primaria} />
-                  <Text style={[styles.valorSelector, !hora && styles.placeholder]}>{hora || 'Seleccionar'}</Text>
-                </TouchableOpacity>
+                  <Text style={[styles.valorSelector, !hora && styles.placeholder, !horaValida && styles.errorHora]}>{horaValida ? hora || 'Seleccionar' : 'Hora no válida'}</Text>
+                </TouchableHaptico>
               </View>
             </View>
+            {!horaValida ? <Text style={styles.errorHora}>Escribe una hora y minutos válidos.</Text> : null}
 
             {selectorFechaHora === 'fecha' ? (
-              <View style={styles.picker}>
-                <View style={styles.calendarioHeader}>
-                  <TouchableOpacity style={styles.calendarioFlecha} onPress={() => cambiarMes(-1)} accessibilityRole="button" accessibilityLabel="Mes anterior"><Ionicons name="chevron-back" size={20} color={paleta.primaria} /></TouchableOpacity>
-                  <Text style={styles.mesTitulo}>{mesCalendario.toLocaleDateString('es-MX', { month: 'long', year: 'numeric' })}</Text>
-                  <TouchableOpacity style={styles.calendarioFlecha} onPress={() => cambiarMes(1)} accessibilityRole="button" accessibilityLabel="Mes siguiente"><Ionicons name="chevron-forward" size={20} color={paleta.primaria} /></TouchableOpacity>
-                </View>
-                <View style={styles.calendarioFila}>{['D', 'L', 'M', 'M', 'J', 'V', 'S'].map((dia, index) => <Text key={index} style={styles.calendarioDiaSemana}>{dia}</Text>)}</View>
-                {Array.from({ length: celdasCalendario.length / 7 }, (_, fila) => (
-                  <View key={fila} style={styles.calendarioFila}>
-                    {celdasCalendario.slice(fila * 7, fila * 7 + 7).map((dia, index) => {
-                      const fechaCelda = dia === null ? '' : formatearFecha(new Date(mesCalendario.getFullYear(), mesCalendario.getMonth(), dia));
-                      const activo = fechaCelda === fecha;
-                      return dia === null
-                        ? <View key={index} style={styles.calendarioCelda} />
-                        : <TouchableOpacity key={index} style={[styles.calendarioCelda, styles.calendarioBoton, activo && styles.calendarioSeleccionado]} onPress={() => { setFecha(fechaCelda); setSelectorFechaHora(null); }} accessibilityRole="button" accessibilityLabel={fechaLarga(fechaCelda)} accessibilityState={{ selected: activo }}><Text style={[styles.calendarioNumero, activo && styles.calendarioNumeroSeleccionado]}>{dia}</Text></TouchableOpacity>;
-                    })}
-                  </View>
-                ))}
-              </View>
-            ) : selectorFechaHora === 'hora' ? (
-              <View style={styles.picker}>
-                <Text style={styles.mesTitulo}>Selecciona una hora</Text>
-                <ScrollView style={styles.horasScroll} nestedScrollEnabled>
-                  <View style={styles.horasGrid}>{horasDisponibles.map(opcion => <TouchableOpacity key={opcion} style={[styles.horaOpcion, hora === opcion && styles.calendarioSeleccionado]} onPress={() => { setHora(opcion); setSelectorFechaHora(null); }} accessibilityRole="button" accessibilityState={{ selected: hora === opcion }}><Text style={[styles.horaTexto, hora === opcion && styles.calendarioNumeroSeleccionado]}>{opcion}</Text></TouchableOpacity>)}</View>
-                </ScrollView>
-              </View>
+              <SelectorCalendario value={fecha} onChange={valor => { setFecha(valor); setSelectorFechaHora(null); }} paleta={paleta} />
             ) : null}
 
             <Text style={styles.label}>Paciente *</Text>
@@ -268,22 +237,22 @@ function AgendarCitaContenido({
                   autoCapitalize="words"
                 />
               ) : (
-                <TouchableOpacity style={styles.accionSelectorPaciente} onPress={abrirSelectorPaciente}>
+                <TouchableHaptico style={styles.accionSelectorPaciente} onPress={abrirSelectorPaciente}>
                   <Text style={paciente ? styles.valorSelector : styles.placeholder}>{paciente || 'Buscar o seleccionar paciente'}</Text>
                   <Ionicons name={listaPacientesVisible ? 'chevron-up' : 'chevron-down'} size={18} color={paleta.textoSecundario} />
-                </TouchableOpacity>
+                </TouchableHaptico>
               )}
             </View>
 
             {listaPacientesVisible ? (
               <View style={styles.listaPacientes}>
-                <TouchableOpacity style={styles.botonAgregarPaciente} onPress={() => setNuevoPacienteVisible(true)}>
+                <TouchableHaptico style={styles.botonAgregarPaciente} onPress={() => setNuevoPacienteVisible(true)}>
                   <Ionicons name="person-add-outline" size={17} color={paleta.primaria} />
                   <Text style={styles.textoAgregarPaciente}>Añadir paciente</Text>
-                </TouchableOpacity>
-                <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={styles.scrollPacientes}>
+                </TouchableHaptico>
+                <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" keyboardDismissMode="none" style={styles.scrollPacientes}>
                   {pacientesFiltrados.map((item: Paciente) => (
-                    <TouchableOpacity key={item.id} style={styles.filaPaciente} onPress={() => {
+                    <TouchableHaptico key={item.id} style={styles.filaPaciente} onPress={() => {
                       setPaciente(item.nombre);
                       setPacienteId(item.id);
                       setListaPacientesVisible(false);
@@ -292,7 +261,7 @@ function AgendarCitaContenido({
                     }}>
                       <Text style={styles.nombrePaciente}>{item.nombre}</Text>
                       {item.nombre === paciente ? <Ionicons name="checkmark" size={18} color={paleta.primaria} /> : null}
-                    </TouchableOpacity>
+                    </TouchableHaptico>
                   ))}
                   {pacientesFiltrados.length === 0 ? <Text style={styles.sinPacientes}>No hay pacientes que coincidan.</Text> : null}
                 </ScrollView>
@@ -307,14 +276,26 @@ function AgendarCitaContenido({
 
             <View style={styles.filaSwitch}>
               <Text style={styles.labelSwitch}>¿Cita confirmada?</Text>
-              <Switch value={confirmada} onValueChange={setConfirmada} trackColor={{ true: paleta.primaria, false: paleta.inputBorde }} />
+              <Switch value={confirmada} onValueChange={valor => { reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja'); setConfirmada(valor); }} trackColor={{ true: paleta.primaria, false: paleta.inputBorde }} />
             </View>
 
-            <TouchableOpacity style={styles.botonGuardar} onPress={guardar}>
+            <TouchableHaptico style={styles.botonGuardar} onPress={guardar}>
               <Text style={styles.textoGuardar}>{cita ? 'Guardar cambios' : 'Guardar cita'}</Text>
-            </TouchableOpacity>
-            {cita ? <TouchableOpacity style={styles.botonEliminar} onPress={eliminar}><Text style={styles.textoEliminar}>Eliminar cita</Text></TouchableOpacity> : null}
+            </TouchableHaptico>
+            {cita ? <TouchableHaptico style={styles.botonEliminar} onPress={eliminar}><Text style={styles.textoEliminar}>Eliminar cita</Text></TouchableHaptico> : null}
         </ScrollView>
+        {selectorFechaHora === 'hora' ? (
+          <View style={styles.selectorHoraOverlay}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setSelectorFechaHora(null)} />
+            <View style={styles.selectorHoraTarjeta}>
+              <Text style={styles.mesTitulo}>Selecciona una hora</Text>
+              <SelectorHora value={hora} onChange={setHora} onValidityChange={setHoraValida} paleta={paleta} />
+              <TouchableHaptico style={styles.botonListo} onPress={() => setSelectorFechaHora(null)}>
+                <Text style={styles.textoPrimario}>Listo</Text>
+              </TouchableHaptico>
+            </View>
+          </View>
+        ) : null}
       </Pressable>
       <FormularioPaciente
         visible={nuevoPacienteVisible}
@@ -356,8 +337,9 @@ export default function AgendarCitaModal({ visible, fechaInicial, pacienteInicia
 
 const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.create({
   fondo: { flex: 1, backgroundColor: 'rgba(0,0,0,0.42)', justifyContent: 'flex-end' },
-  contenedor: { width: '100%', maxHeight: '92%', height: '88%', backgroundColor: paleta.tarjeta, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 22, paddingTop: 20 },
-  scrollVista: { flex: 1 },
+  contenedor: { position: 'relative', width: '100%', maxHeight: '90%', backgroundColor: paleta.tarjeta, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 22, paddingTop: 20 },
+  selectorHoraOverlay: { ...StyleSheet.absoluteFill, zIndex: 10, justifyContent: 'center', alignItems: 'center', padding: 18, backgroundColor: 'rgba(0,0,0,0.38)' },
+  selectorHoraTarjeta: { width: '100%', maxWidth: 360, padding: 18, borderRadius: 20, backgroundColor: paleta.tarjeta, borderWidth: 1, borderColor: paleta.borde, elevation: 8 },
   scrollContenido: { flexGrow: 1, paddingBottom: 28 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 },
   botonCerrar: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
@@ -366,23 +348,11 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   mitad: { flex: 1 },
   label: { fontSize: 13, fontWeight: 'bold', color: paleta.textoSecundario, marginBottom: 6 },
   selector: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingHorizontal: 12, marginBottom: 14, backgroundColor: paleta.inputFondo, borderWidth: 1, borderColor: paleta.inputBorde, borderRadius: 14 },
+  selectorInvalido: { borderColor: '#dc2626' },
+  errorHora: { color: '#dc2626', fontSize: 12, marginTop: -8, marginBottom: 10 },
   valorSelector: { flex: 1, fontSize: 14, color: paleta.texto },
   placeholder: { flex: 1, fontSize: 14, color: paleta.textoSecundario },
-  picker: { marginBottom: 14, padding: 10, backgroundColor: paleta.inputFondo, borderRadius: 16 },
-  calendarioHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
-  calendarioFlecha: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: paleta.tarjeta },
   mesTitulo: { color: paleta.texto, fontWeight: '700', fontSize: 15, textTransform: 'capitalize', textAlign: 'center', marginVertical: 8 },
-  calendarioFila: { flexDirection: 'row', justifyContent: 'space-around' },
-  calendarioDiaSemana: { width: '14.28%', textAlign: 'center', color: paleta.textoSecundario, fontSize: 12, fontWeight: '700', paddingVertical: 7 },
-  calendarioCelda: { width: '14.28%', height: 42, alignItems: 'center', justifyContent: 'center' },
-  calendarioBoton: { borderRadius: 21 },
-  calendarioSeleccionado: { backgroundColor: paleta.primaria },
-  calendarioNumero: { color: paleta.texto, fontSize: 14 },
-  calendarioNumeroSeleccionado: { color: colorTextoContraste(paleta.primaria), fontWeight: '700' },
-  horasScroll: { maxHeight: 205 },
-  horasGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6 },
-  horaOpcion: { width: '23%', minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: paleta.tarjeta },
-  horaTexto: { color: paleta.texto, fontSize: 13, fontWeight: '600' },
   botonListo: { alignItems: 'center', padding: 8 },
   textoPrimario: { color: paleta.primaria, fontWeight: 'bold' },
   selectorPaciente: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12, marginBottom: 8, backgroundColor: paleta.inputFondo, borderWidth: 1, borderColor: paleta.inputBorde, borderRadius: 14 },

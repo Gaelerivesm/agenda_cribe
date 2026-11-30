@@ -23,8 +23,10 @@ export interface Usuario {
   respuestaSalt?: string;
   respuestaHash?: string;
   intensidadHaptica?: 'baja' | 'media' | 'alta' | 'desactivada';
-  horaInicioLaboral?: number;
-  horaFinLaboral?: number;
+  notificacionesActivas?: boolean;
+  notificarCitasHoy?: boolean;
+  notificarPorConfirmar?: boolean;
+  notificarCumpleanos?: boolean;
 }
 
 interface ResultadoAuth {
@@ -48,8 +50,8 @@ interface AuthContextType {
   verificarPasswordActual: (password: string) => Promise<boolean>;
   actualizarPreguntaSeguridad: (passwordActual: string, pregunta: string, respuesta: string) => Promise<ResultadoAuth>;
   actualizarIntensidadHaptica: (intensidadHaptica: NonNullable<Usuario['intensidadHaptica']>) => Promise<boolean>;
-  actualizarHorarioLaboral: (inicio: number, fin: number) => Promise<boolean>;
-  actualizarPerfil: (nombre: string, especialidad?: string) => Promise<boolean>;
+  actualizarPerfil: (nombre: string, especialidad?: string, correo?: string, telefono?: string) => Promise<boolean>;
+  actualizarPreferenciasNotificaciones: (preferencias: { activas: boolean; citasHoy: boolean; porConfirmar: boolean; cumpleanos: boolean }) => Promise<boolean>;
   actualizarPaleta: (paleta: string) => Promise<boolean>;
   actualizarApariencia: (apariencia: Apariencia) => Promise<boolean>;
   actualizarFotoPerfil: (fotoPerfil: string) => Promise<boolean>;
@@ -194,17 +196,21 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       return { exito: false, error: 'El nombre y el usuario no pueden incluir palabras ofensivas.' };
     }
     const phone = telefono.replace(/\D/g, '');
+    const pregunta = preguntaSeguridad?.trim() ?? '';
+    const respuesta = respuestaSeguridad?.trim() ?? '';
     const validacionCorreo = validarCorreo(email);
     if (!validacionCorreo.valido) return { exito: false, error: validacionCorreo.error };
     if (!/^\d{10}$/.test(phone)) return { exito: false, error: 'El teléfono debe tener exactamente 10 dígitos.' };
     if (!validarPassword(password)) return { exito: false, error: 'Usa al menos 8 caracteres, un número, una mayúscula y un símbolo.' };
-    if (!preguntaSeguridad?.trim() || !respuestaSeguridad?.trim()) return { exito: false, error: 'Configura una pregunta y respuesta de seguridad.' };
+    if (Boolean(pregunta) !== Boolean(respuesta)) return { exito: false, error: 'Completa tanto la pregunta como la respuesta de seguridad, o deja ambos campos vacíos.' };
     if (cuentas.some(c => c.correo === email)) return { exito: false, error: 'Ese correo ya está registrado.' };
     if (cuentas.some(c => c.usuario === user)) return { exito: false, error: 'Ese nombre de usuario ya está en uso.' };
     if (cuentas.some(c => c.telefono === phone)) return { exito: false, error: 'Ese teléfono ya está registrado.' };
 
     const passwordSalt = digitosHex(await Crypto.getRandomBytesAsync(16));
-    const respuestaSalt = digitosHex(await Crypto.getRandomBytesAsync(16));
+    const passwordHash = await hashPassword(password, passwordSalt);
+    const respuestaSalt = pregunta ? digitosHex(await Crypto.getRandomBytesAsync(16)) : undefined;
+    const respuestaHash = respuestaSalt ? await hashPassword(normalizar(respuesta), respuestaSalt) : undefined;
     const nueva: Usuario = {
       id: Crypto.randomUUID(),
       nombre: nombre.trim(),
@@ -212,13 +218,17 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       correo: email,
       telefono: phone,
       passwordSalt,
-      passwordHash: await hashPassword(password, passwordSalt),
-      preguntaSeguridad: preguntaSeguridad.trim(),
+      passwordHash,
+      preguntaSeguridad: pregunta || undefined,
       respuestaSalt,
-      respuestaHash: await hashPassword(normalizar(respuestaSeguridad), respuestaSalt),
+      respuestaHash,
       especialidad: especialidad?.trim() || 'Terapeuta / Psicólogo',
       paleta: 'rosa',
       apariencia: 'sistema',
+      notificacionesActivas: true,
+      notificarCitasHoy: true,
+      notificarPorConfirmar: true,
+      notificarCumpleanos: true,
     };
     const nuevas = [...cuentas, nueva];
     if (!await guardarCuentas(nuevas)) return { exito: false, error: 'No se pudo guardar la cuenta en este dispositivo.' };
@@ -326,18 +336,32 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const actualizarIntensidadHaptica = useCallback((intensidadHaptica: NonNullable<Usuario['intensidadHaptica']>) => actualizarUsuario({ intensidadHaptica }), [actualizarUsuario]);
 
-  const actualizarHorarioLaboral = useCallback((horaInicioLaboral: number, horaFinLaboral: number) => {
-    if (horaInicioLaboral < 0 || horaInicioLaboral > 22 || horaFinLaboral < 1 || horaFinLaboral > 24 || horaFinLaboral <= horaInicioLaboral) return Promise.resolve(false);
-    return actualizarUsuario({ horaInicioLaboral, horaFinLaboral });
-  }, [actualizarUsuario]);
-
-  const actualizarPerfil = useCallback((nombre: string, especialidad?: string) => {
+  const actualizarPerfil = useCallback((nombre: string, especialidad?: string, correo?: string, telefono?: string) => {
     if (!usuarioActual) return Promise.resolve(false);
+    const email = correo !== undefined ? normalizar(correo) : usuarioActual.correo;
+    const phone = telefono !== undefined ? telefono.replace(/\D/g, '') : usuarioActual.telefono;
+    if (correo !== undefined) {
+      const validacionCorreo = validarCorreo(email);
+      if (!validacionCorreo.valido) return Promise.resolve(false);
+    }
+    if (telefono !== undefined && !/^\d{10}$/.test(phone)) return Promise.resolve(false);
+    if (correo !== undefined && cuentas.some(c => c.id !== usuarioActual.id && c.correo === email)) return Promise.resolve(false);
+    if (telefono !== undefined && cuentas.some(c => c.id !== usuarioActual.id && c.telefono === phone)) return Promise.resolve(false);
     return actualizarUsuario({
       nombre: nombre.trim(),
       especialidad: especialidad !== undefined ? especialidad.trim() : usuarioActual.especialidad,
+      correo: email,
+      telefono: phone,
     });
-  }, [actualizarUsuario, usuarioActual]);
+  }, [actualizarUsuario, cuentas, usuarioActual]);
+
+  const actualizarPreferenciasNotificaciones = useCallback((preferencias: { activas: boolean; citasHoy: boolean; porConfirmar: boolean; cumpleanos: boolean }) =>
+    actualizarUsuario({
+      notificacionesActivas: preferencias.activas,
+      notificarCitasHoy: preferencias.citasHoy,
+      notificarPorConfirmar: preferencias.porConfirmar,
+      notificarCumpleanos: preferencias.cumpleanos,
+    }), [actualizarUsuario]);
 
   const actualizarPaleta = useCallback((paleta: string) => actualizarUsuario({ paleta }), [actualizarUsuario]);
 
@@ -359,12 +383,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     verificarPasswordActual,
     actualizarPreguntaSeguridad,
     actualizarIntensidadHaptica,
-    actualizarHorarioLaboral,
     actualizarPerfil,
+    actualizarPreferenciasNotificaciones,
     actualizarPaleta,
     actualizarApariencia,
     actualizarFotoPerfil,
-  }), [usuarioVisible, cargandoAuth, iniciarSesion, registrarse, cerrarSesion, obtenerPreguntaSeguridad, encontrarCorreo, restablecerPassword, cambiarPassword, verificarPasswordActual, actualizarPreguntaSeguridad, actualizarIntensidadHaptica, actualizarHorarioLaboral, actualizarPerfil, actualizarPaleta, actualizarApariencia, actualizarFotoPerfil]);
+  }), [usuarioVisible, cargandoAuth, iniciarSesion, registrarse, cerrarSesion, obtenerPreguntaSeguridad, encontrarCorreo, restablecerPassword, cambiarPassword, verificarPasswordActual, actualizarPreguntaSeguridad, actualizarIntensidadHaptica, actualizarPerfil, actualizarPreferenciasNotificaciones, actualizarPaleta, actualizarApariencia, actualizarFotoPerfil]);
 
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>;
 };

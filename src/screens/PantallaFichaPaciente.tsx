@@ -1,5 +1,6 @@
+import TouchableHaptico from '../components/TouchableHaptico';
 import React, { useContext, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Linking } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Alert, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,10 +8,11 @@ import { CitasContext, Cita, formatearFecha } from '../context/CitasContext';
 import { PacientesContext, DatosPaciente, calcularEdad, diasParaCumple } from '../context/PacientesContext';
 import FormularioPaciente from '../components/Formulariopaciente';
 import AgendarCitaModal from '../components/AgendarCitaModal';
-import { iniciales, fechaCorta, marcaAhora, marcaTiempo, etiquetaRelativa } from '../utils/utilidades';
+import { iniciales, fechaCorta, marcaAhora, marcaTiempo, etiquetaRelativa, formatearTelefono10 } from '../utils/utilidades';
 import { useAuth } from '../context/AuthContext';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { usePreventScreenCapture } from 'expo-screen-capture';
+import * as Clipboard from 'expo-clipboard';
 
 export default function PantallaFichaPaciente() {
   usePreventScreenCapture();
@@ -23,8 +25,8 @@ export default function PantallaFichaPaciente() {
   const citasContext = useContext(CitasContext);
   const pacientesContext = useContext(PacientesContext);
   if (!citasContext || !pacientesContext) throw new Error('Los contextos no están disponibles');
-  const { citas, editarCita } = citasContext;
-  const { pacientes, editarPaciente, archivarPaciente, restaurarPaciente } = pacientesContext;
+  const { citas, editarCita, eliminarCita } = citasContext;
+  const { pacientes, editarPaciente, eliminarPaciente } = pacientesContext;
 
   const [modalVisible, setModalVisible] = useState(false);
   const [modalCitaVisible, setModalCitaVisible] = useState(false);
@@ -47,9 +49,9 @@ export default function PantallaFichaPaciente() {
     return (
       <View style={[styles.contenedor, styles.centrado, { paddingTop: insets.top }]}>
         <Text style={styles.vacio}>Este paciente ya no existe.</Text>
-        <TouchableOpacity style={styles.botonPrimario} onPress={() => router.back()}>
+        <TouchableHaptico style={styles.botonPrimario} onPress={() => router.back()}>
           <Text style={styles.textoPrimario}>Volver</Text>
-        </TouchableOpacity>
+        </TouchableHaptico>
       </View>
     );
   }
@@ -67,28 +69,34 @@ export default function PantallaFichaPaciente() {
   };
 
   const confirmarEliminar = () => {
-    if (paciente.archivado) {
-      Alert.alert('Restaurar paciente', `¿Restaurar a ${paciente.nombre} en la lista de pacientes activos?`, [
-        { text: 'Cancelar', style: 'cancel' },
-        { text: 'Restaurar', onPress: () => restaurarPaciente(paciente.id) },
-      ]);
-      return;
-    }
     Alert.alert(
-      'Archivar paciente',
-      `¿Archivar a ${paciente.nombre}? Su ficha y sus citas seguirán disponibles en Pacientes archivados.`,
+      'Eliminar paciente',
+      `¿Eliminar permanentemente a ${paciente.nombre}? También se eliminarán todas sus citas. Esta acción no se puede deshacer.`,
       [
         { text: 'Cancelar', style: 'cancel' },
         {
-          text: 'Archivar',
-          style: 'default',
+          text: 'Eliminar',
+          style: 'destructive',
           onPress: () => {
-            archivarPaciente(paciente.id);
+            citas
+              .filter(c => c.pacienteId === paciente.id || c.paciente.trim().toLocaleLowerCase('es') === paciente.nombre.trim().toLocaleLowerCase('es'))
+              .forEach(c => eliminarCita(c.id));
+            eliminarPaciente(paciente.id);
             router.back();
           },
         },
       ]
     );
+  };
+
+  const copiarTelefono = async () => {
+    await Clipboard.setStringAsync(paciente.telefono);
+    Alert.alert('Copiado', 'El número de teléfono se copió al portapapeles.');
+  };
+
+  const copiarCorreo = async () => {
+    await Clipboard.setStringAsync(paciente.correo);
+    Alert.alert('Copiado', 'El correo electrónico se copió al portapapeles.');
   };
 
   const abrirCita = (cita: Cita) => {
@@ -100,7 +108,7 @@ export default function PantallaFichaPaciente() {
   };
 
   const renderCita = (cita: Cita) => (
-    <TouchableOpacity key={cita.id} style={styles.filaCita} onPress={() => abrirCita(cita)}>
+    <TouchableHaptico key={cita.id} style={styles.filaCita} onPress={() => abrirCita(cita)}>
       <View style={styles.columnaFecha}>
         <Text style={styles.horaCita}>{cita.hora}</Text>
         <Text style={styles.diaCita}>{etiquetaRelativa(cita.fecha)}</Text>
@@ -110,20 +118,20 @@ export default function PantallaFichaPaciente() {
         {cita.notas.length > 0 ? <Text style={styles.notasCita} numberOfLines={1}>{cita.notas}</Text> : null}
       </View>
       <Ionicons name="chevron-forward" size={18} color={paleta.textoSecundario} />
-    </TouchableOpacity>
+    </TouchableHaptico>
   );
 
   return (
     <View style={[styles.contenedor, { paddingTop: insets.top + 10 }]}>
       {/* Cabecera con volver y editar */}
       <View style={styles.encabezado}>
-        <TouchableOpacity style={styles.botonIcono} onPress={() => router.back()}>
+        <TouchableHaptico style={styles.botonIcono} onPress={() => router.back()}>
           <Ionicons name="chevron-back" size={24} color={paleta.texto} />
-        </TouchableOpacity>
+        </TouchableHaptico>
         <Text style={styles.titulo}>Perfil del paciente</Text>
-        <TouchableOpacity style={styles.botonIcono} onPress={() => setModalVisible(true)}>
+        <TouchableHaptico style={styles.botonIcono} onPress={() => setModalVisible(true)}>
           <Ionicons name="pencil" size={20} color={paleta.texto} />
-        </TouchableOpacity>
+        </TouchableHaptico>
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
@@ -158,7 +166,7 @@ export default function PantallaFichaPaciente() {
             </View>
           </View>
 
-          <TouchableOpacity
+          <TouchableHaptico
             style={styles.datoFila}
             disabled={!paciente.telefono}
             onPress={() => Linking.openURL(`tel:${paciente.telefono.replace(/\s/g, '')}`)}
@@ -167,12 +175,22 @@ export default function PantallaFichaPaciente() {
             <View style={styles.infoDato}>
               <Text style={styles.etiquetaDato}>Teléfono</Text>
               <Text style={paciente.telefono ? styles.datoEnlace : styles.datoVacio}>
-                {paciente.telefono || 'Sin teléfono'}
+                {paciente.telefono ? formatearTelefono10(paciente.telefono) : 'Sin teléfono'}
               </Text>
             </View>
-          </TouchableOpacity>
+            {paciente.telefono ? (
+              <TouchableHaptico
+                style={styles.botonCopiar}
+                onPress={copiarTelefono}
+                accessibilityRole="button"
+                accessibilityLabel="Copiar número de teléfono"
+              >
+                <Ionicons name="copy-outline" size={18} color={paleta.primaria} />
+              </TouchableHaptico>
+            ) : null}
+          </TouchableHaptico>
 
-          <TouchableOpacity
+          <TouchableHaptico
             style={styles.datoFila}
             disabled={!paciente.correo}
             onPress={() => Linking.openURL(`mailto:${paciente.correo}`)}
@@ -184,14 +202,24 @@ export default function PantallaFichaPaciente() {
                 {paciente.correo || 'Sin correo'}
               </Text>
             </View>
-          </TouchableOpacity>
+            {paciente.correo ? (
+              <TouchableHaptico
+                style={styles.botonCopiar}
+                onPress={copiarCorreo}
+                accessibilityRole="button"
+                accessibilityLabel="Copiar correo electrónico"
+              >
+                <Ionicons name="copy-outline" size={18} color={paleta.primaria} />
+              </TouchableHaptico>
+            ) : null}
+          </TouchableHaptico>
         </View>
 
         {/* Botón grande Agendar Cita */}
-        <TouchableOpacity style={styles.botonAgendarPrincipal} onPress={agendarCita}>
+        <TouchableHaptico style={styles.botonAgendarPrincipal} onPress={agendarCita}>
           <Ionicons name="calendar-outline" size={20} color={colorTextoContraste(paleta.primaria)} style={styles.iconoBotonAgendar} />
           <Text style={styles.textoBotonAgendar}>Agendar cita</Text>
-        </TouchableOpacity>
+        </TouchableHaptico>
 
         {/* Sección: Próximas citas */}
         <Text style={styles.tituloSeccion}>Próximas citas</Text>
@@ -213,9 +241,9 @@ export default function PantallaFichaPaciente() {
           )}
         </View>
 
-        <TouchableOpacity style={styles.botonEliminar} onPress={confirmarEliminar}>
-          <Text style={styles.textoEliminar}>{paciente.archivado ? 'Restaurar paciente' : 'Archivar paciente'}</Text>
-        </TouchableOpacity>
+        <TouchableHaptico style={styles.botonEliminar} onPress={confirmarEliminar}>
+          <Text style={styles.textoEliminar}>Eliminar paciente</Text>
+        </TouchableHaptico>
       </ScrollView>
 
       <FormularioPaciente
@@ -327,6 +355,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   datoTexto: { fontSize: 14, color: paleta.texto, marginTop: 2 },
   datoEnlace: { fontSize: 14, color: paleta.texto, fontWeight: '500', marginTop: 2 },
   datoVacio: { fontSize: 13, color: paleta.textoSecundario, fontStyle: 'italic', marginTop: 2 },
+  botonCopiar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: paleta.suave, borderWidth: 1, borderColor: paleta.borde },
   botonAgendarPrincipal: {
     backgroundColor: paleta.primaria,
     flexDirection: 'row',

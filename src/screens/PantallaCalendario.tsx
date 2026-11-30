@@ -1,5 +1,6 @@
+import TouchableHaptico from '../components/TouchableHaptico';
 import React, { useState, useRef, useContext, useMemo, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Animated, PanResponder, Dimensions } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Animated, PanResponder, Dimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -114,7 +115,6 @@ export default function PantallaCalendario() {
 
   const [fechaActiva, setFechaActiva] = useState<Date>(hoy);
   const [vistaActiva, setVistaActiva] = useState<Vista>('Semana');
-  const [verJornadaCompleta, setVerJornadaCompleta] = useState(false);
 
   const [modalVisible, setModalVisible] = useState(false);
   const [modalPacienteVisible, setModalPacienteVisible] = useState(false);
@@ -122,13 +122,6 @@ export default function PantallaCalendario() {
   const [pacienteInicialModal, setPacienteInicialModal] = useState<string | undefined>(undefined);
 
   const fechaActivaStr = formatearFecha(fechaActiva);
-  const horaInicioLaboral = usuarioActual?.horaInicioLaboral ?? 8;
-  const horaFinLaboral = usuarioActual?.horaFinLaboral ?? 20;
-  const horasLaborales = useMemo(() => {
-    const horas = HORAS_DIA.filter((_, hora) => hora >= horaInicioLaboral && hora < horaFinLaboral);
-    if (fechaActivaStr === hoyStr) horas.push(`${String(ahora.getHours()).padStart(2, '0')}:00`);
-    return [...new Set(horas)].sort();
-  }, [horaInicioLaboral, horaFinLaboral, fechaActivaStr, hoyStr, ahora]);
 
   const citasPorFecha = useMemo(() => {
     const mapa: Record<string, Cita[]> = {};
@@ -159,9 +152,8 @@ export default function PantallaCalendario() {
   }, [vistaActiva, moverDias, moverMeses, moverAnios]);
 
   const cambiarPeriodoAnimado = useCallback((n: number) => {
-    reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja');
     transVista.animar(n < 0 ? 'derecha' : 'izquierda', () => moverPeriodo(n));
-  }, [moverPeriodo, transVista, usuarioActual?.intensidadHaptica]);
+  }, [moverPeriodo, transVista]);
 
   const panFranja = useMemo(
     () =>
@@ -170,15 +162,17 @@ export default function PantallaCalendario() {
           Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
         onPanResponderRelease: (_, g) => {
           if (g.dx < -50) {
+            reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja');
             transLista.animar('izquierda', () => {});
             transFranja.animar('izquierda', () => moverDias(7));
           } else if (g.dx > 50) {
+            reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja');
             transLista.animar('derecha', () => {});
             transFranja.animar('derecha', () => moverDias(-7));
           }
         },
       }),
-    [transLista, transFranja, moverDias]
+    [transLista, transFranja, moverDias, usuarioActual?.intensidadHaptica]
   );
 
   const panLista = useMemo(
@@ -187,11 +181,16 @@ export default function PantallaCalendario() {
         onMoveShouldSetPanResponderCapture: (_, g) =>
           Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
         onPanResponderRelease: (_, g) => {
-          if (g.dx < -50) transLista.animar('izquierda', () => moverDias(1));
-          else if (g.dx > 50) transLista.animar('derecha', () => moverDias(-1));
+          if (g.dx < -50) {
+            reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja');
+            transLista.animar('izquierda', () => moverDias(1));
+          } else if (g.dx > 50) {
+            reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja');
+            transLista.animar('derecha', () => moverDias(-1));
+          }
         },
       }),
-    [transLista, moverDias]
+    [transLista, moverDias, usuarioActual?.intensidadHaptica]
   );
 
   const panGeneral = useMemo(
@@ -202,18 +201,18 @@ export default function PantallaCalendario() {
         onPanResponderRelease: (_, g) => {
           const dir = g.dx < -50 ? 1 : g.dx > 50 ? -1 : 0;
           if (dir === 0) return;
+          reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja');
           const tipo: TipoAnimacion = dir === 1 ? 'izquierda' : 'derecha';
           transVista.animar(tipo, () => {
             moverPeriodo(dir);
           });
         },
       }),
-    [transVista, moverPeriodo]
+    [transVista, moverPeriodo, usuarioActual?.intensidadHaptica]
   );
 
   const cambiarVista = (nueva: Vista, fechaDestino?: Date) => {
     if (nueva === vistaActiva && !fechaDestino) return;
-    reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja');
     const tipo: TipoAnimacion = VISTAS.indexOf(nueva) > VISTAS.indexOf(vistaActiva) ? 'izquierda' : 'derecha';
     transVista.animar(tipo, () => {
       setVistaActiva(nueva);
@@ -262,7 +261,7 @@ export default function PantallaCalendario() {
               const seleccionado = str === fechaActivaStr;
               const esHoy = str === hoyStr;
               return (
-                <TouchableOpacity key={index} style={styles.columnaDia} onPress={() => { reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja'); setFechaActiva(dia); }}>
+                <TouchableHaptico key={index} style={styles.columnaDia} onPress={() => { setFechaActiva(dia); }}>
                   <Text style={[styles.letraDia, seleccionado && styles.letraDiaSeleccionada]}>
                     {LETRAS_DIA[dia.getDay()]}
                   </Text>
@@ -278,22 +277,17 @@ export default function PantallaCalendario() {
                     </Text>
                   </View>
                   {renderPuntos(str)}
-                </TouchableOpacity>
+                </TouchableHaptico>
               );
             })}
           </Animated.View>
         </View>
 
         <Animated.View style={[styles.flex, transLista.estilo]} {...panLista.panHandlers}>
-          <View style={styles.resumenDia}>
-            <Text style={styles.etiquetaFecha}>{etiquetaFechaLarga(fechaActiva, hoyStr)} · {citasDelDia.length} {citasDelDia.length === 1 ? 'cita' : 'citas'}</Text>
-            <TouchableOpacity style={styles.botonHorario} onPress={() => setVerJornadaCompleta(mostrar => !mostrar)} accessibilityRole="button" accessibilityLabel={verJornadaCompleta ? 'Mostrar horario laboral' : 'Mostrar las 24 horas'}>
-              <Text style={styles.textoBotonHorario}>{verJornadaCompleta ? 'Horario laboral' : 'Ver 24 h'}</Text>
-            </TouchableOpacity>
-          </View>
+          <Text style={styles.etiquetaFecha}>{etiquetaFechaLarga(fechaActiva, hoyStr)}</Text>
 
           <ScrollView contentContainerStyle={styles.scrollTimeline} showsVerticalScrollIndicator={false}>
-            {(verJornadaCompleta ? HORAS_DIA : horasLaborales).map(hora => {
+            {HORAS_DIA.map(hora => {
               const prefijo = hora.slice(0, 2);
               const citasHora = citasDelDia.filter(c => c.hora.slice(0, 2) === prefijo);
               return (
@@ -326,22 +320,22 @@ export default function PantallaCalendario() {
                             ) : null}
                           </View>
                           <View style={styles.accionesCitaTimeline}>
-                            <TouchableOpacity
+                            <TouchableHaptico
                               style={styles.botonAccionIcono}
                               onPress={() => router.push({ pathname: '/notas/[citaId]', params: { citaId: cita.id, modo: 'ver' } })}
                               accessibilityRole="button"
                               accessibilityLabel={`Ver notas de ${cita.paciente}`}
                             >
                               <Ionicons name="eye-outline" size={18} color={paleta.primaria} />
-                            </TouchableOpacity>
-                            <TouchableOpacity
+                            </TouchableHaptico>
+                            <TouchableHaptico
                               style={styles.botonAccionIcono}
                               onPress={() => abrirModalEditar(cita)}
                               accessibilityRole="button"
                               accessibilityLabel={`Editar cita de ${cita.paciente}`}
                             >
                               <Ionicons name="pencil-outline" size={18} color={paleta.primaria} />
-                            </TouchableOpacity>
+                            </TouchableHaptico>
                           </View>
                         </View>
                       ))
@@ -379,7 +373,7 @@ export default function PantallaCalendario() {
               const seleccionado = str === fechaActivaStr;
               const esHoy = str === hoyStr;
               return (
-              <TouchableOpacity key={j} style={styles.celdaMes} onPress={() => cambiarVista('Semana', fecha)} accessibilityRole="button" accessibilityLabel={`Ver agenda del ${dia} de ${NOMBRES_MESES[mes]}`}>
+              <TouchableHaptico key={j} style={styles.celdaMes} onPress={() => cambiarVista('Semana', fecha)} accessibilityRole="button" accessibilityLabel={`Ver agenda del ${dia} de ${NOMBRES_MESES[mes]}`}>
                   <View style={[styles.circuloMes, seleccionado && styles.circuloSeleccionado]}>
                     <Text
                       style={[
@@ -392,7 +386,7 @@ export default function PantallaCalendario() {
                     </Text>
                   </View>
                   {renderPuntos(str)}
-                </TouchableOpacity>
+                </TouchableHaptico>
               );
             })}
           </View>
@@ -405,12 +399,12 @@ export default function PantallaCalendario() {
     const anio = fechaActiva.getFullYear();
     const filas = construirFilasMes(anio, indiceMes);
     return (
-      <TouchableOpacity
+      <TouchableHaptico
         key={indiceMes}
         style={styles.miniMes}
         onPress={() => cambiarVista('Mes', new Date(anio, indiceMes, 1))}
       >
-    <Text style={styles.miniMesTitulo}>{NOMBRES_MESES[indiceMes].slice(0, 3)} · {Object.entries(citasPorFecha).filter(([fecha]) => fecha.startsWith(`${anio}-${String(indiceMes + 1).padStart(2, '0')}-`)).reduce((total, [, lista]) => total + lista.length, 0)}</Text>
+        <Text style={styles.miniMesTitulo}>{NOMBRES_MESES[indiceMes].slice(0, 3)}</Text>
         <View style={styles.miniFila}>
           {LETRAS_DIA.map((l, i) => (
             <Text key={i} style={styles.miniCabecera}>{l}</Text>
@@ -434,7 +428,7 @@ export default function PantallaCalendario() {
             })}
           </View>
         ))}
-      </TouchableOpacity>
+      </TouchableHaptico>
     );
   };
 
@@ -456,12 +450,12 @@ export default function PantallaCalendario() {
               <Text style={styles.tituloAnio}>{fechaActiva.getFullYear()}</Text>
             </Text>
             <View style={styles.controlesFlechas}>
-              <TouchableOpacity onPress={() => cambiarPeriodoAnimado(-1)} style={styles.botonFlecha} accessibilityRole="button" accessibilityLabel="Periodo anterior">
+              <TouchableHaptico onPress={() => cambiarPeriodoAnimado(-1)} style={styles.botonFlecha} accessibilityRole="button" accessibilityLabel="Periodo anterior">
                 <Ionicons name="chevron-back" size={18} color={paleta.textoSecundario} />
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => cambiarPeriodoAnimado(1)} style={styles.botonFlecha} accessibilityRole="button" accessibilityLabel="Periodo siguiente">
+              </TouchableHaptico>
+              <TouchableHaptico onPress={() => cambiarPeriodoAnimado(1)} style={styles.botonFlecha} accessibilityRole="button" accessibilityLabel="Periodo siguiente">
                 <Ionicons name="chevron-forward" size={18} color={paleta.textoSecundario} />
-              </TouchableOpacity>
+              </TouchableHaptico>
             </View>
           </View>
         </View>
@@ -469,13 +463,13 @@ export default function PantallaCalendario() {
         {/* Selector de Vista: Semana | Mes | Año */}
         <View style={styles.selectorVista}>
           {VISTAS.map(vista => (
-            <TouchableOpacity
+            <TouchableHaptico
               key={vista}
               style={[styles.botonVista, vistaActiva === vista && styles.botonVistaActivo]}
               onPress={() => cambiarVista(vista)}
             >
               <Text style={[styles.textoVista, vistaActiva === vista && styles.textoVistaActivo]}>{vista}</Text>
-            </TouchableOpacity>
+            </TouchableHaptico>
           ))}
         </View>
       </View>
@@ -638,9 +632,6 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     backgroundColor: paleta.primaria,
   },
   indicadorCitas: { minWidth: 15, height: 15, lineHeight: 15, overflow: 'hidden', textAlign: 'center', borderRadius: 8, backgroundColor: paleta.primaria, color: colorTextoContraste(paleta.primaria), fontSize: 9, fontWeight: 'bold', marginTop: 3 },
-  resumenDia: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: 16 },
-  botonHorario: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 12, backgroundColor: paleta.suave },
-  textoBotonHorario: { color: paleta.primaria, fontSize: 12, fontWeight: '700' },
   etiquetaFecha: {
     fontSize: 13,
     fontWeight: 'bold',

@@ -1,5 +1,6 @@
+import TouchableHaptico from './TouchableHaptico';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ScreenCapture from 'expo-screen-capture';
 import { useAuth, validarPassword } from '../context/AuthContext';
@@ -8,15 +9,12 @@ import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 interface Props { visible: boolean; onCerrar: () => void }
 
 export default function ModalCambioPassword({ visible, onCerrar }: Props) {
-  const { cambiarPassword, usuarioActual, verificarPasswordActual, actualizarPreguntaSeguridad } = useAuth();
+  const { cambiarPassword, usuarioActual } = useAuth();
   const paleta = obtenerPaleta(usuarioActual?.paleta, usuarioActual?.modoOscuro);
   const styles = useMemo(() => crearStyles(paleta), [paleta]);
   const [actual, setActual] = useState('');
   const [nueva, setNueva] = useState('');
   const [confirmacion, setConfirmacion] = useState('');
-  const [preguntaSeguridadVisible, setPreguntaSeguridadVisible] = useState(false);
-  const [preguntaSeguridad, setPreguntaSeguridad] = useState('');
-  const [respuestaSeguridad, setRespuestaSeguridad] = useState('');
 
   useEffect(() => {
     if (!visible) return;
@@ -29,20 +27,7 @@ export default function ModalCambioPassword({ visible, onCerrar }: Props) {
   }, [visible]);
 
   const cerrar = () => {
-    setActual(''); setNueva(''); setConfirmacion(''); setPreguntaSeguridadVisible(false); setPreguntaSeguridad(''); setRespuestaSeguridad(''); onCerrar();
-  };
-
-  const verPregunta = async () => {
-    if (!await verificarPasswordActual(actual)) { Alert.alert('Contraseña incorrecta', 'Escribe tu contraseña actual para consultar la pregunta de seguridad.'); return; }
-    setPreguntaSeguridad(usuarioActual?.preguntaSeguridad ?? '');
-    setPreguntaSeguridadVisible(true);
-  };
-
-  const guardarPregunta = async () => {
-    const resultado = await actualizarPreguntaSeguridad(actual, preguntaSeguridad, respuestaSeguridad);
-    if (!resultado.exito) { Alert.alert('No se guardó', resultado.error ?? 'Revisa los datos e inténtalo de nuevo.'); return; }
-    setRespuestaSeguridad('');
-    Alert.alert('Pregunta actualizada', 'La pregunta y la respuesta de seguridad quedaron guardadas.');
+    setActual(''); setNueva(''); setConfirmacion(''); onCerrar();
   };
 
   const guardar = async () => {
@@ -71,7 +56,7 @@ export default function ModalCambioPassword({ visible, onCerrar }: Props) {
           <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
               <View style={styles.header}>
                 <Text style={styles.titulo}>Cambiar contraseña</Text>
-                <TouchableOpacity onPress={cerrar} accessibilityLabel="Cerrar ventana"><Ionicons name="close" size={22} color={paleta.textoSecundario} /></TouchableOpacity>
+                <TouchableHaptico onPress={cerrar} accessibilityLabel="Cerrar ventana"><Ionicons name="close" size={22} color={paleta.textoSecundario} /></TouchableHaptico>
               </View>
               <Text style={styles.label}>Contraseña actual</Text>
               <TextInput style={styles.input} value={actual} onChangeText={setActual} secureTextEntry placeholder="Escribe tu contraseña actual" placeholderTextColor={paleta.textoSecundario} />
@@ -80,21 +65,7 @@ export default function ModalCambioPassword({ visible, onCerrar }: Props) {
               <Text style={styles.requisito}>Mínimo 8 caracteres, un número, una mayúscula y un símbolo.</Text>
               <Text style={styles.label}>Confirmar nueva contraseña</Text>
               <TextInput style={styles.input} value={confirmacion} onChangeText={setConfirmacion} secureTextEntry placeholder="Repite la nueva contraseña" placeholderTextColor={paleta.textoSecundario} />
-              <TouchableOpacity style={styles.boton} onPress={guardar}><Text style={styles.textoBoton}>Actualizar contraseña</Text></TouchableOpacity>
-              <View style={styles.separadorSeguridad} />
-              <Text style={styles.subtituloSeguridad}>Pregunta de seguridad</Text>
-              <Text style={styles.requisito}>Necesitas confirmar tu contraseña actual para verla o cambiarla.</Text>
-              {!preguntaSeguridadVisible ? (
-                <TouchableOpacity style={styles.botonSecundario} onPress={() => { void verPregunta(); }}><Text style={styles.textoBotonSecundario}>Ver o editar pregunta</Text></TouchableOpacity>
-              ) : (
-                <>
-                  <Text style={styles.label}>Pregunta</Text>
-                  <TextInput style={styles.input} value={preguntaSeguridad} onChangeText={setPreguntaSeguridad} placeholder="Escribe una pregunta personal" placeholderTextColor={paleta.textoSecundario} maxLength={100} />
-                  <Text style={styles.label}>Nueva respuesta</Text>
-                  <TextInput style={styles.input} value={respuestaSeguridad} onChangeText={setRespuestaSeguridad} placeholder="Escribe una respuesta fácil de recordar" placeholderTextColor={paleta.textoSecundario} autoCapitalize="none" maxLength={80} />
-                  <TouchableOpacity style={styles.boton} onPress={() => { void guardarPregunta(); }}><Text style={styles.textoBoton}>Guardar pregunta</Text></TouchableOpacity>
-                </>
-              )}
+              <TouchableHaptico style={styles.boton} onPress={guardar}><Text style={styles.textoBoton}>Actualizar contraseña</Text></TouchableHaptico>
           </ScrollView>
         </Pressable>
       </KeyboardAvoidingView>

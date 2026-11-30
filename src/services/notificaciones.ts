@@ -39,7 +39,18 @@ function fechaNacimiento(fecha: string): { mes: number; dia: number } | null {
   return { mes, dia };
 }
 
-export async function sincronizarNotificaciones(citas: Cita[], pacientes: Paciente[]) {
+interface PreferenciasNotificaciones {
+  activas?: boolean;
+  citasHoy?: boolean;
+  porConfirmar?: boolean;
+  cumpleanos?: boolean;
+}
+
+export async function sincronizarNotificaciones(citas: Cita[], pacientes: Paciente[], preferencias: PreferenciasNotificaciones = {}) {
+  if (preferencias.activas === false) {
+    await cancelarNotificacionesAgenda();
+    return { programadas: 0, omitidas: 0, permiso: true };
+  }
   const permiso = await Notifications.getPermissionsAsync();
   if (!permiso.granted) return { programadas: 0, omitidas: 0, permiso: false };
   const programadas = await Notifications.getAllScheduledNotificationsAsync();
@@ -48,6 +59,10 @@ export async function sincronizarNotificaciones(citas: Cita[], pacientes: Pacien
   const ahora = Date.now();
   const tareas: { fecha: Date; titulo: string; cuerpo: string; clave: string; trigger: Notifications.NotificationTriggerInput }[] = [];
   for (const cita of citas) {
+    const hoy = new Date();
+    const hoyStr = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+    if (preferencias.citasHoy === false && cita.fecha === hoyStr) continue;
+    if (preferencias.porConfirmar === false && !cita.confirmada) continue;
     const inicio = fechaYHora(cita.fecha, cita.hora);
     if (!inicio) continue;
     for (const [ms, clave, etiqueta] of [
@@ -61,7 +76,7 @@ export async function sincronizarNotificaciones(citas: Cita[], pacientes: Pacien
   }
 
   for (const paciente of pacientes) {
-    if (paciente.archivado) continue;
+    if (preferencias.cumpleanos === false) continue;
     const nacimiento = fechaNacimiento(paciente.fechaNacimiento);
     if (!nacimiento) continue;
     const hoy = new Date();

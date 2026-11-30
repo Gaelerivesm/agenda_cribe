@@ -1,6 +1,7 @@
+import TouchableHaptico from '../components/TouchableHaptico';
 import React, { useContext, useMemo, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView,
+  View, Text, StyleSheet, TextInput, ScrollView,
   KeyboardAvoidingView, Platform, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -62,12 +63,12 @@ function EditorNotasSesion({ cita, modoInicial, paleta, styles }: EditorProps) {
             <Text style={styles.textoAvatar}>{iniciales(cita.paciente)}</Text>
           </View>
           <View style={styles.infoPaciente}>
-            <TouchableOpacity
+            <TouchableHaptico
               disabled={!pacienteRelacionado}
               onPress={() => pacienteRelacionado && router.push({ pathname: '/paciente/[pacienteId]', params: { pacienteId: pacienteRelacionado.id } })}
             >
               <Text style={styles.nombre}>{cita.paciente}</Text>
-            </TouchableOpacity>
+            </TouchableHaptico>
             <Text style={styles.tipo}>{cita.tipo}</Text>
           </View>
           <View style={styles.insigniaConfirmada}>
@@ -110,18 +111,18 @@ function EditorNotasSesion({ cita, modoInicial, paleta, styles }: EditorProps) {
 
         {editando ? (
           <View style={styles.filaBotones}>
-            <TouchableOpacity style={styles.botonSecundario} onPress={cancelar}>
+            <TouchableHaptico style={styles.botonSecundario} onPress={cancelar}>
               <Text style={styles.textoSecundario}>Cancelar</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.botonPrimario} onPress={guardar}>
+            </TouchableHaptico>
+            <TouchableHaptico style={styles.botonPrimario} onPress={guardar}>
               <Text style={styles.textoPrimario}>Guardar</Text>
-            </TouchableOpacity>
+            </TouchableHaptico>
           </View>
         ) : (
-          <TouchableOpacity style={styles.botonPrimarioAncho} onPress={() => setEditando(true)}>
+          <TouchableHaptico style={styles.botonPrimarioAncho} onPress={() => setEditando(true)}>
             <Ionicons name="pencil" size={18} color={colorTextoContraste(paleta.primaria)} />
             <Text style={styles.textoPrimario}>Editar notas</Text>
-          </TouchableOpacity>
+          </TouchableHaptico>
         )}
       </ScrollView>
     </KeyboardAvoidingView>
@@ -145,7 +146,7 @@ export default function PantallaNotasSesion() {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: paleta.fondo }}>
         <Text>Esta cita ya no existe.</Text>
-        <TouchableOpacity onPress={() => router.back()}><Text style={{ color: paleta.primaria, marginTop: 12 }}>Volver</Text></TouchableOpacity>
+        <TouchableHaptico onPress={() => router.back()}><Text style={{ color: paleta.primaria, marginTop: 12 }}>Volver</Text></TouchableHaptico>
       </View>
     );
   }
@@ -153,9 +154,9 @@ export default function PantallaNotasSesion() {
   return (
     <View style={[styles.contenedor, { paddingTop: insets.top + 10 }]}>
       <View style={styles.encabezado}>
-        <TouchableOpacity style={styles.botonAtras} onPress={() => router.back()}>
+        <TouchableHaptico style={styles.botonAtras} onPress={() => router.back()}>
           <Ionicons name="chevron-back" size={24} color={paleta.texto} />
-        </TouchableOpacity>
+        </TouchableHaptico>
         <Text style={styles.titulo}>Notas de sesión</Text>
         <View style={styles.espaciadorEncabezado} />
       </View>

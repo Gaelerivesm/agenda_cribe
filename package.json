@@ -37,6 +37,7 @@
     "@types/react-native": "^0.72.8",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~58.0.4",
+    "supabase": "3.4.0",
     "typescript": "~6.0.3"
   }
 }

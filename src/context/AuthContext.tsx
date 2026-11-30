@@ -54,7 +54,7 @@ interface AuthContextType {
   actualizarPreferenciasNotificaciones: (preferencias: { activas: boolean; citasHoy: boolean; porConfirmar: boolean; cumpleanos: boolean }) => Promise<boolean>;
   actualizarPaleta: (paleta: string) => Promise<boolean>;
   actualizarApariencia: (apariencia: Apariencia) => Promise<boolean>;
-  actualizarFotoPerfil: (fotoPerfil: string) => Promise<boolean>;
+  actualizarFotoPerfil: (fotoPerfil: string | null) => Promise<boolean>;
 }
 
 const CLAVE_CUENTAS = 'agenda_cribe_cuentas_v2';
@@ -367,7 +367,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const actualizarApariencia = useCallback((apariencia: Apariencia) => actualizarUsuario({ apariencia }), [actualizarUsuario]);
 
-  const actualizarFotoPerfil = useCallback((fotoPerfil: string) => actualizarUsuario({ fotoPerfil }), [actualizarUsuario]);
+  const actualizarFotoPerfil = useCallback((fotoPerfil: string | null) => actualizarUsuario({ fotoPerfil: fotoPerfil ?? undefined }), [actualizarUsuario]);
 
   const valor = useMemo(() => ({
     usuarioActual: usuarioVisible,

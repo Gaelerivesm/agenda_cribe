@@ -1,6 +1,6 @@
 import TouchableHaptico from '../components/TouchableHaptico';
-import React, { useContext, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,21 +24,28 @@ export default function PantallaInicio() {
 
   const context = useContext(CitasContext);
   if (!context) throw new Error('CitasContext no está disponible');
-  const { citas, recargar: recargarCitas } = context;
+  const { citas } = context;
 
   const pacientesContext = useContext(PacientesContext);
   if (!pacientesContext) throw new Error('PacientesContext no está disponible');
-  const { pacientes, agregarPaciente, recargar: recargarPacientes } = pacientesContext;
+  const { pacientes, agregarPaciente } = pacientesContext;
 
-  const [refrescando, setRefrescando] = useState(false);
   const [modalNuevaCita, setModalNuevaCita] = useState(false);
   const [modalNuevoPaciente, setModalNuevoPaciente] = useState(false);
 
-  const alRefrescar = async () => {
-    setRefrescando(true);
-    await Promise.all([recargarCitas(), recargarPacientes()]);
-    setRefrescando(false);
-  };
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+
+    const htmlOverscroll = document.documentElement.style.overscrollBehaviorY;
+    const bodyOverscroll = document.body.style.overscrollBehaviorY;
+    document.documentElement.style.overscrollBehaviorY = 'none';
+    document.body.style.overscrollBehaviorY = 'none';
+
+    return () => {
+      document.documentElement.style.overscrollBehaviorY = htmlOverscroll;
+      document.body.style.overscrollBehaviorY = bodyOverscroll;
+    };
+  }, []);
 
   const ahora = new Date();
   const hoyStr = formatearFecha(ahora);
@@ -87,9 +94,9 @@ export default function PantallaInicio() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollPrincipal}
-        refreshControl={
-          <RefreshControl refreshing={refrescando} onRefresh={alRefrescar} colors={[paleta.primaria]} tintColor={paleta.primaria} />
-        }
+        bounces={false}
+        alwaysBounceVertical={false}
+        overScrollMode="never"
       >
         {/* Cabecera con saludo, fecha y avatar de iniciales */}
         <View style={styles.encabezado}>

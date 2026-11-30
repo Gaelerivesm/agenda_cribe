@@ -1,7 +1,7 @@
 import TouchableHaptico from './TouchableHaptico';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, KeyboardAvoidingView, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet,
+  Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
   Switch, Text, TextInput, View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -185,7 +185,7 @@ function AgendarCitaContenido({
 
   return (
     <>
-      <Pressable style={styles.contenedor} onPress={Keyboard.dismiss}>
+      <View style={styles.contenedor}>
         <ScrollView
           contentContainerStyle={styles.scrollContenido}
           keyboardShouldPersistTaps="handled"
@@ -219,7 +219,12 @@ function AgendarCitaContenido({
             {!horaValida ? <Text style={styles.errorHora}>Escribe una hora y minutos válidos.</Text> : null}
 
             {selectorFechaHora === 'fecha' ? (
-              <SelectorCalendario value={fecha} onChange={valor => { setFecha(valor); setSelectorFechaHora(null); }} paleta={paleta} />
+              <SelectorCalendario
+                value={fecha}
+                onChange={valor => { setFecha(valor); setSelectorFechaHora(null); }}
+                onCancel={() => setSelectorFechaHora(null)}
+                paleta={paleta}
+              />
             ) : null}
 
             <Text style={styles.label}>Paciente *</Text>
@@ -296,7 +301,7 @@ function AgendarCitaContenido({
             </View>
           </View>
         ) : null}
-      </Pressable>
+      </View>
       <FormularioPaciente
         visible={nuevoPacienteVisible}
         onCerrar={() => setNuevoPacienteVisible(false)}

@@ -23,6 +23,14 @@
     },
     "plugins": [
       "@react-native-community/datetimepicker",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "AgendaCribe necesita acceso a tus fotos para elegir una imagen de perfil.",
+          "cameraPermission": "AgendaCribe necesita acceso a la cámara para tomar una foto de perfil.",
+          "microphonePermission": false
+        }
+      ],
       "expo-status-bar",
       "expo-router",
       "expo-system-ui",

@@ -179,6 +179,7 @@ function FormularioContenido({
             <SelectorCalendario
               value={fechaNacimiento}
               onChange={valor => { setFechaNacimiento(valor); setMostrarSelector(false); }}
+              onCancel={() => setMostrarSelector(false)}
               maximumDate={new Date()}
               initialDate={new Date(2000, 0, 1)}
               paleta={paleta}

@@ -43,24 +43,69 @@ export default function SelectorHora({ value, onChange, onValidityChange, paleta
   const hora = formato24 ? hora24Actual : hora24Actual % 12 || 12;
   const minuto = horaExterna?.minuto ?? horaInicial.getMinutes();
   const meridiano: Meridiano = hora24Actual < 12 ? 'AM' : 'PM';
+  const indiceHoraActual = formato24 ? hora : hora - 1;
+  const ultimoIndiceProcesado = useRef({ hora: indiceHoraActual, minuto });
+  const ultimoIndiceHaptico = useRef({ hora: indiceHoraActual, minuto });
+  const ruedaActiva = useRef({ hora: false, minuto: false });
+  const temporizadorFinRueda = useRef<{ hora?: ReturnType<typeof setTimeout>; minuto?: ReturnType<typeof setTimeout> }>({});
   const [modoManual, setModoManual] = useState(false);
   const [horaManual, setHoraManual] = useState(String(hora).padStart(2, '0'));
   const [minutoManual, setMinutoManual] = useState(String(minuto).padStart(2, '0'));
   const [manualInvalido, setManualInvalido] = useState(false);
   const styles = useMemo(() => crearStyles(paleta), [paleta]);
 
+  const cancelarFinRueda = (tipo: 'hora' | 'minuto') => {
+    const temporizador = temporizadorFinRueda.current[tipo];
+    if (temporizador) clearTimeout(temporizador);
+    delete temporizadorFinRueda.current[tipo];
+  };
+
+  const iniciarRueda = (tipo: 'hora' | 'minuto') => {
+    cancelarFinRueda(tipo);
+    ruedaActiva.current[tipo] = true;
+  };
+
+  const finalizarRueda = (tipo: 'hora' | 'minuto') => {
+    cancelarFinRueda(tipo);
+    ruedaActiva.current[tipo] = false;
+  };
+
+  const programarFinRueda = (tipo: 'hora' | 'minuto', demora: number) => {
+    cancelarFinRueda(tipo);
+    temporizadorFinRueda.current[tipo] = setTimeout(() => finalizarRueda(tipo), demora);
+  };
+
   useEffect(() => {
-    horaScroll.current?.scrollTo({ y: (formato24 ? hora : hora - 1) * ALTURA_ITEM, animated: false });
-    minutoScroll.current?.scrollTo({ y: minuto * ALTURA_ITEM, animated: false });
-  }, [hora, minuto, formato24]);
+    if (!ruedaActiva.current.hora) {
+      ultimoIndiceProcesado.current.hora = indiceHoraActual;
+      ultimoIndiceHaptico.current.hora = indiceHoraActual;
+      horaScroll.current?.scrollTo({ y: indiceHoraActual * ALTURA_ITEM, animated: false });
+    }
+    if (!ruedaActiva.current.minuto) {
+      ultimoIndiceProcesado.current.minuto = minuto;
+      ultimoIndiceHaptico.current.minuto = minuto;
+      minutoScroll.current?.scrollTo({ y: minuto * ALTURA_ITEM, animated: false });
+    }
+  }, [hora, minuto, formato24, indiceHoraActual]);
+
+  useEffect(() => () => {
+    const temporizadores = temporizadorFinRueda.current;
+    if (temporizadores.hora) clearTimeout(temporizadores.hora);
+    if (temporizadores.minuto) clearTimeout(temporizadores.minuto);
+  }, []);
 
   const emitirHora = (nuevaHora: number, nuevoMinuto: number, nuevoMeridiano: Meridiano) => {
     const hora24 = formato24 ? nuevaHora : (nuevaHora % 12) + (nuevoMeridiano === 'PM' ? 12 : 0);
     onChange(`${String(hora24).padStart(2, '0')}:${String(nuevoMinuto).padStart(2, '0')}`);
   };
 
-  const actualizarRueda = (tipo: 'hora' | 'minuto', evento: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const indice = Math.max(0, Math.min(tipo === 'hora' ? (formato24 ? 23 : 11) : 59, Math.round(evento.nativeEvent.contentOffset.y / ALTURA_ITEM)));
+  const aplicarIndice = (tipo: 'hora' | 'minuto', indice: number) => {
+    if (ultimoIndiceProcesado.current[tipo] === indice) return;
+    ultimoIndiceProcesado.current[tipo] = indice;
+    if (ultimoIndiceHaptico.current[tipo] !== indice) {
+      reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja');
+      ultimoIndiceHaptico.current[tipo] = indice;
+    }
     const nuevaHora = tipo === 'hora' ? indice + (formato24 ? 0 : 1) : hora;
     const nuevoMinuto = tipo === 'minuto' ? indice : minuto;
     setHoraManual(String(nuevaHora).padStart(2, '0'));
@@ -68,6 +113,20 @@ export default function SelectorHora({ value, onChange, onValidityChange, paleta
     setManualInvalido(false);
     onValidityChange(true);
     emitirHora(nuevaHora, nuevoMinuto, meridiano);
+  };
+
+  const actualizarRueda = (tipo: 'hora' | 'minuto', evento: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const indice = Math.max(0, Math.min(tipo === 'hora' ? (formato24 ? 23 : 11) : 59, Math.round(evento.nativeEvent.contentOffset.y / ALTURA_ITEM)));
+    aplicarIndice(tipo, indice);
+  };
+
+  const seleccionarIndice = (tipo: 'hora' | 'minuto', indice: number) => {
+    if (ultimoIndiceProcesado.current[tipo] === indice) return;
+    iniciarRueda(tipo);
+    const scroll = tipo === 'hora' ? horaScroll : minutoScroll;
+    scroll.current?.scrollTo({ y: indice * ALTURA_ITEM, animated: true });
+    aplicarIndice(tipo, indice);
+    programarFinRueda(tipo, 500);
   };
 
   const actualizarManual = (nuevoValor: string, tipo: 'hora' | 'minuto') => {
@@ -123,15 +182,38 @@ export default function SelectorHora({ value, onChange, onValidityChange, paleta
         snapToInterval={ALTURA_ITEM}
         snapToAlignment="start"
         decelerationRate="fast"
-        onMomentumScrollEnd={evento => actualizarRueda(tipo, evento)}
+        onScrollBeginDrag={() => iniciarRueda(tipo)}
+        onMomentumScrollBegin={() => iniciarRueda(tipo)}
+        onScrollEndDrag={evento => {
+          actualizarRueda(tipo, evento);
+          programarFinRueda(tipo, 250);
+        }}
+        onMomentumScrollEnd={evento => {
+          actualizarRueda(tipo, evento);
+          finalizarRueda(tipo);
+        }}
       >
-        {valores.map(opcion => (
-          <View key={opcion} style={styles.itemRueda}>
-            <Text style={[styles.textoRueda, opcion === seleccionado && styles.textoRuedaSeleccionado]}>
-              {String(opcion).padStart(2, '0')}
-            </Text>
-          </View>
-        ))}
+        {valores.map(opcion => {
+          const indice = tipo === 'hora' ? opcion - (formato24 ? 0 : 1) : opcion;
+          const esSeleccionado = opcion === seleccionado;
+          return (
+            <TouchableHaptico
+              key={opcion}
+              style={styles.itemRueda}
+              onPress={() => seleccionarIndice(tipo, indice)}
+              disabled={esSeleccionado}
+              activeOpacity={1}
+              intensidadHaptica="desactivada"
+              accessibilityRole="button"
+              accessibilityLabel={`Seleccionar ${tipo} ${String(opcion).padStart(2, '0')}`}
+              accessibilityState={{ selected: esSeleccionado }}
+            >
+              <Text style={[styles.textoRueda, esSeleccionado && styles.textoRuedaSeleccionado]}>
+                {String(opcion).padStart(2, '0')}
+              </Text>
+            </TouchableHaptico>
+          );
+        })}
       </ScrollView>
       <View pointerEvents="none" style={styles.seleccionRueda} />
     </View>

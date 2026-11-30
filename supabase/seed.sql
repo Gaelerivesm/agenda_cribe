@@ -1,0 +1,3 @@
+-- El MVP no necesita catalogos ni datos globales de operacion.
+-- Los datos sinteticos de prueba dependen de UUID Auth reales y se encuentran
+-- en scripts/database/test_fixtures.sql; no se ejecutan automaticamente.

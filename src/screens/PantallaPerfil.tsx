@@ -21,6 +21,7 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
 
   const [modalEditarVisible, setModalEditarVisible] = useState(false);
   const [modalPaletasVisible, setModalPaletasVisible] = useState(false);
+  const [modalFotoVisible, setModalFotoVisible] = useState(false);
   const [aspectoExpandido, setAspectoExpandido] = useState(false);
   const [nuevoNombre, setNuevoNombre] = useState(usuarioActual?.nombre || '');
   const [nuevaEspecialidad, setNuevaEspecialidad] = useState(usuarioActual?.especialidad || '');
@@ -71,17 +72,46 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
     });
   };
 
-  const seleccionarFoto = async () => {
+  const guardarFotoSeleccionada = async (seleccion: ImagePicker.ImagePickerResult) => {
+    if (seleccion.canceled || !seleccion.assets[0]) return;
+    const guardado = await actualizarFotoPerfil(seleccion.assets[0].uri);
+    Alert.alert(guardado ? 'Foto actualizada' : 'No se guardó', guardado ? 'La foto de perfil quedó guardada en este dispositivo.' : 'No se pudo guardar la foto. Inténtalo de nuevo.');
+  };
+
+  const seleccionarFotoGaleria = async () => {
+    setModalFotoVisible(false);
     try {
-      const permiso = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permiso.granted) { Alert.alert('Permiso necesario', 'Permite el acceso a tus fotos para elegir una imagen de perfil.'); return; }
       const seleccion = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.75 });
-      if (seleccion.canceled || !seleccion.assets[0]) return;
-      const guardado = await actualizarFotoPerfil(seleccion.assets[0].uri);
-      Alert.alert(guardado ? 'Foto actualizada' : 'No se guardó', guardado ? 'La foto de perfil quedó guardada en este dispositivo.' : 'No se pudo guardar la foto. Inténtalo de nuevo.');
+      await guardarFotoSeleccionada(seleccion);
     } catch {
       Alert.alert('No se pudo abrir la galería', 'Inténtalo de nuevo.');
     }
+  };
+
+  const tomarFoto = async () => {
+    setModalFotoVisible(false);
+    try {
+      const permiso = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permiso.granted) { Alert.alert('Permiso necesario', 'Permite el acceso a la cámara para tomar una foto de perfil.'); return; }
+      const seleccion = await ImagePicker.launchCameraAsync({ allowsEditing: true, aspect: [1, 1], quality: 0.75 });
+      await guardarFotoSeleccionada(seleccion);
+    } catch {
+      Alert.alert('No se pudo abrir la cámara', 'Inténtalo de nuevo.');
+    }
+  };
+
+  const quitarFoto = () => {
+    setModalFotoVisible(false);
+    Alert.alert('Quitar foto de perfil', 'Se quitará la foto y se mostrarán tus iniciales.', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Quitar foto',
+        style: 'destructive',
+        onPress: () => { void actualizarFotoPerfil(null).then(guardado => {
+          if (!guardado) Alert.alert('No se guardó', 'No se pudo quitar la foto. Inténtalo de nuevo.');
+        }); },
+      },
+    ]);
   };
 
   const cambiarApariencia = async (valor: Apariencia) => {
@@ -101,7 +131,7 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* Tarjeta de perfil con avatar grande */}
         <View style={styles.tarjetaPerfil}>
-          <TouchableHaptico onPress={() => { void seleccionarFoto(); }} accessibilityRole="button" accessibilityLabel="Cambiar foto de perfil" style={[styles.avatarGrande, { backgroundColor: paleta.suave, borderColor: paleta.borde }]}>
+          <TouchableHaptico onPress={() => setModalFotoVisible(true)} accessibilityRole="button" accessibilityLabel="Cambiar foto de perfil" style={[styles.avatarGrande, { backgroundColor: paleta.suave, borderColor: paleta.borde }]}>
             {usuarioActual?.fotoPerfil ? <Image source={{ uri: usuarioActual.fotoPerfil }} style={styles.fotoPerfil} /> : <Text style={[styles.textoAvatarGrande, { color: paleta.primaria }]}>{inicialesDoc}</Text>}
             <View style={styles.badgeCambiarFoto}><Ionicons name="camera" size={13} color={colorTextoContraste(paleta.primaria)} /></View>
           </TouchableHaptico>
@@ -233,6 +263,33 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
           <Text style={styles.textoCerrarSesion}>Cerrar sesión</Text>
         </TouchableHaptico>
       </ScrollView>
+
+      <Modal visible={modalFotoVisible} transparent animationType="fade" onRequestClose={() => setModalFotoVisible(false)}>
+        <View style={styles.modalFondo}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setModalFotoVisible(false)} />
+          <View style={styles.modalFotoTarjeta}>
+            <Text style={styles.modalTitulo}>Foto de perfil</Text>
+            <Text style={styles.modalSubtitulo}>Elige una imagen y ajusta el recorte cuadrado.</Text>
+            <TouchableHaptico style={styles.opcionFoto} onPress={() => { void seleccionarFotoGaleria(); }} accessibilityRole="button">
+              <Ionicons name="images-outline" size={20} color={paleta.primaria} />
+              <Text style={styles.textoOpcionFoto}>Elegir de galería o cambiar recorte</Text>
+            </TouchableHaptico>
+            <TouchableHaptico style={styles.opcionFoto} onPress={() => { void tomarFoto(); }} accessibilityRole="button">
+              <Ionicons name="camera-outline" size={20} color={paleta.primaria} />
+              <Text style={styles.textoOpcionFoto}>Tomar foto</Text>
+            </TouchableHaptico>
+            {usuarioActual?.fotoPerfil ? (
+              <TouchableHaptico style={styles.opcionFoto} onPress={quitarFoto} accessibilityRole="button">
+                <Ionicons name="trash-outline" size={20} color="#dc2626" />
+                <Text style={styles.textoQuitarFoto}>Quitar foto</Text>
+              </TouchableHaptico>
+            ) : null}
+            <TouchableHaptico style={styles.botonCerrarFoto} onPress={() => setModalFotoVisible(false)}>
+              <Text style={styles.textoModalCancelar}>Cancelar</Text>
+            </TouchableHaptico>
+          </View>
+        </View>
+      </Modal>
 
       {/* Modal para editar información personal */}
       <Modal visible={modalEditarVisible} transparent animationType="fade" onRequestClose={() => setModalEditarVisible(false)}>
@@ -459,6 +516,19 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     shadowRadius: 10,
     elevation: 5,
   },
+  modalFotoTarjeta: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: paleta.tarjeta,
+    borderRadius: 20,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: paleta.borde,
+  },
+  opcionFoto: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 10, borderRadius: 12 },
+  textoOpcionFoto: { color: paleta.texto, fontSize: 15, fontWeight: '600' },
+  textoQuitarFoto: { color: '#dc2626', fontSize: 15, fontWeight: '600' },
+  botonCerrarFoto: { alignSelf: 'flex-end', paddingVertical: 10, paddingHorizontal: 14, marginTop: 6 },
   modalTitulo: {
     fontSize: 18,
     fontWeight: 'bold',

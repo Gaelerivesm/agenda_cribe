@@ -82,8 +82,22 @@ function Rutas() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="paciente/[pacienteId]" options={{ presentation: 'card' }} />
         <Stack.Screen name="notas/[citaId]" options={{ presentation: 'card' }} />
-        <Stack.Screen name="seguridad" options={{ presentation: 'card' }} />
-        <Stack.Screen name="configuracion-notificaciones" options={{ presentation: 'card' }} />
+        <Stack.Screen
+          name="seguridad"
+          options={{
+            presentation: 'card',
+            animation: 'none',
+            contentStyle: { backgroundColor: tema.fondo },
+          }}
+        />
+        <Stack.Screen
+          name="configuracion-notificaciones"
+          options={{
+            presentation: 'card',
+            animation: 'none',
+            contentStyle: { backgroundColor: tema.fondo },
+          }}
+        />
       </Stack>
     </>
   );

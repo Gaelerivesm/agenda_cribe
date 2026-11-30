@@ -7,11 +7,13 @@ import { CitasContext, Cita, formatearFecha } from '../context/CitasContext';
 import { PacientesContext, DatosPaciente, calcularEdad, diasParaCumple } from '../context/PacientesContext';
 import FormularioPaciente from '../components/Formulariopaciente';
 import AgendarCitaModal from '../components/AgendarCitaModal';
-import { normalizarNombre, iniciales, fechaCorta, marcaAhora, marcaTiempo, etiquetaRelativa } from '../utils/utilidades';
+import { iniciales, fechaCorta, marcaAhora, marcaTiempo, etiquetaRelativa } from '../utils/utilidades';
 import { useAuth } from '../context/AuthContext';
-import { obtenerPaleta } from '../theme/tema';
+import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
+import { usePreventScreenCapture } from 'expo-screen-capture';
 
 export default function PantallaFichaPaciente() {
+  usePreventScreenCapture();
   const route = useLocalSearchParams<{ pacienteId: string }>();
   const insets = useSafeAreaInsets();
   const { usuarioActual } = useAuth();
@@ -22,7 +24,7 @@ export default function PantallaFichaPaciente() {
   const pacientesContext = useContext(PacientesContext);
   if (!citasContext || !pacientesContext) throw new Error('Los contextos no están disponibles');
   const { citas, editarCita } = citasContext;
-  const { pacientes, editarPaciente, eliminarPaciente } = pacientesContext;
+  const { pacientes, editarPaciente, archivarPaciente, restaurarPaciente } = pacientesContext;
 
   const [modalVisible, setModalVisible] = useState(false);
   const [modalCitaVisible, setModalCitaVisible] = useState(false);
@@ -31,10 +33,9 @@ export default function PantallaFichaPaciente() {
 
   const { proximas, historial } = useMemo(() => {
     if (!paciente) return { proximas: [] as Cita[], historial: [] as Cita[] };
-    const clave = normalizarNombre(paciente.nombre);
     const ahora = marcaAhora();
     const suyas = citas
-      .filter(c => normalizarNombre(c.paciente) === clave)
+      .filter(c => c.pacienteId === paciente.id)
       .sort((a, b) => marcaTiempo(a.fecha, a.hora).localeCompare(marcaTiempo(b.fecha, b.hora)));
     return {
       proximas: suyas.filter(c => marcaTiempo(c.fecha, c.hora) >= ahora),
@@ -57,30 +58,32 @@ export default function PantallaFichaPaciente() {
   const diasCumple = diasParaCumple(paciente.fechaNacimiento);
 
   const guardarCambios = (datos: DatosPaciente) => {
-    if (normalizarNombre(datos.nombre) !== normalizarNombre(paciente.nombre)) {
-      const clave = normalizarNombre(paciente.nombre);
-      citas
-        .filter(c => normalizarNombre(c.paciente) === clave)
-        .forEach(c => {
-          const { id, ...resto } = c;
-          editarCita(id, { ...resto, paciente: datos.nombre });
-        });
-    }
+    citas.filter(c => c.pacienteId === paciente.id && c.paciente !== datos.nombre).forEach(c => {
+      const { id, ...resto } = c;
+      editarCita(id, { ...resto, paciente: datos.nombre });
+    });
     editarPaciente(paciente.id, datos);
     setModalVisible(false);
   };
 
   const confirmarEliminar = () => {
+    if (paciente.archivado) {
+      Alert.alert('Restaurar paciente', `¿Restaurar a ${paciente.nombre} en la lista de pacientes activos?`, [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Restaurar', onPress: () => restaurarPaciente(paciente.id) },
+      ]);
+      return;
+    }
     Alert.alert(
-      'Eliminar paciente',
-      `¿Eliminar a ${paciente.nombre}? Sus citas no se borrarán del calendario.`,
+      'Archivar paciente',
+      `¿Archivar a ${paciente.nombre}? Su ficha y sus citas seguirán disponibles en Pacientes archivados.`,
       [
         { text: 'Cancelar', style: 'cancel' },
         {
-          text: 'Eliminar',
-          style: 'destructive',
+          text: 'Archivar',
+          style: 'default',
           onPress: () => {
-            eliminarPaciente(paciente.id);
+            archivarPaciente(paciente.id);
             router.back();
           },
         },
@@ -186,7 +189,7 @@ export default function PantallaFichaPaciente() {
 
         {/* Botón grande Agendar Cita */}
         <TouchableOpacity style={styles.botonAgendarPrincipal} onPress={agendarCita}>
-          <Ionicons name="calendar-outline" size={20} color="#ffffff" style={styles.iconoBotonAgendar} />
+          <Ionicons name="calendar-outline" size={20} color={colorTextoContraste(paleta.primaria)} style={styles.iconoBotonAgendar} />
           <Text style={styles.textoBotonAgendar}>Agendar cita</Text>
         </TouchableOpacity>
 
@@ -211,7 +214,7 @@ export default function PantallaFichaPaciente() {
         </View>
 
         <TouchableOpacity style={styles.botonEliminar} onPress={confirmarEliminar}>
-          <Text style={styles.textoEliminar}>Eliminar paciente</Text>
+          <Text style={styles.textoEliminar}>{paciente.archivado ? 'Restaurar paciente' : 'Archivar paciente'}</Text>
         </TouchableOpacity>
       </ScrollView>
 
@@ -341,7 +344,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     marginRight: 8,
   },
   textoBotonAgendar: {
-    color: '#ffffff',
+    color: colorTextoContraste(paleta.primaria),
     fontWeight: 'bold',
     fontSize: 15,
   },
@@ -361,7 +364,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   notasCita: { fontSize: 11, color: paleta.textoSecundario, marginTop: 2 },
   vacio: { textAlign: 'center', color: paleta.textoSecundario, fontSize: 13, paddingVertical: 12 },
   botonPrimario: { backgroundColor: paleta.primaria, paddingVertical: 12, paddingHorizontal: 24, borderRadius: 14, marginTop: 16 },
-  textoPrimario: { color: '#ffffff', fontWeight: 'bold', fontSize: 15 },
+  textoPrimario: { color: colorTextoContraste(paleta.primaria), fontWeight: 'bold', fontSize: 15 },
   botonEliminar: {
     padding: 14,
     borderRadius: 14,
@@ -369,8 +372,8 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     marginTop: 10,
     marginBottom: 20,
     borderWidth: 1,
-    borderColor: '#fca5a5',
-    backgroundColor: '#fef2f2',
+    borderColor: '#b91c1c',
+    backgroundColor: '#b91c1c',
   },
-  textoEliminar: { color: '#dc2626', fontWeight: 'bold', fontSize: 14 },
+  textoEliminar: { color: '#ffffff', fontWeight: 'bold', fontSize: 14 },
 });

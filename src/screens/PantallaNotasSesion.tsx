@@ -9,8 +9,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CitasContext, Cita } from '../context/CitasContext';
 import { fechaLarga, iniciales, normalizarNombre } from '../utils/utilidades';
 import { useAuth } from '../context/AuthContext';
-import { obtenerPaleta } from '../theme/tema';
+import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { PacientesContext } from '../context/PacientesContext';
+import { usePreventScreenCapture } from 'expo-screen-capture';
 
 interface EditorProps {
   cita: Cita;
@@ -20,6 +21,7 @@ interface EditorProps {
 }
 
 function EditorNotasSesion({ cita, modoInicial, paleta, styles }: EditorProps) {
+  usePreventScreenCapture();
   const context = useContext(CitasContext);
   const pacientesContext = useContext(PacientesContext);
   if (!context) throw new Error('CitasContext no está disponible');
@@ -27,7 +29,8 @@ function EditorNotasSesion({ cita, modoInicial, paleta, styles }: EditorProps) {
   const { editarCita } = context;
   const { pacientes } = pacientesContext;
 
-  const pacienteRelacionado = pacientes.find(p => normalizarNombre(p.nombre) === normalizarNombre(cita.paciente));
+  const pacienteRelacionado = pacientes.find(p => p.id === cita.pacienteId)
+    ?? (cita.pacienteRevisar ? undefined : pacientes.find(p => normalizarNombre(p.nombre) === normalizarNombre(cita.paciente)));
   const [editando, setEditando] = useState(modoInicial === 'editar');
   const [notas, setNotas] = useState(cita.notas);
 
@@ -46,8 +49,14 @@ function EditorNotasSesion({ cita, modoInicial, paleta, styles }: EditorProps) {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        automaticallyAdjustKeyboardInsets
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.tarjeta}>
           <View style={styles.avatar}>
             <Text style={styles.textoAvatar}>{iniciales(cita.paciente)}</Text>
@@ -67,6 +76,7 @@ function EditorNotasSesion({ cita, modoInicial, paleta, styles }: EditorProps) {
             </Text>
           </View>
         </View>
+        {cita.pacienteRevisar ? <Text style={styles.avisoVinculo}>Esta cita coincide con pacientes de nombre repetido. Edita la cita y selecciona la ficha correcta para vincularla.</Text> : null}
 
         <View style={styles.tarjeta}>
           <View style={styles.datoFila}>
@@ -109,12 +119,12 @@ function EditorNotasSesion({ cita, modoInicial, paleta, styles }: EditorProps) {
           </View>
         ) : (
           <TouchableOpacity style={styles.botonPrimarioAncho} onPress={() => setEditando(true)}>
-            <Ionicons name="pencil" size={18} color="#ffffff" />
+            <Ionicons name="pencil" size={18} color={colorTextoContraste(paleta.primaria)} />
             <Text style={styles.textoPrimario}>Editar notas</Text>
           </TouchableOpacity>
         )}
-      </KeyboardAvoidingView>
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -198,6 +208,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   textoAvatar: { fontSize: 16, fontWeight: 'bold', color: paleta.primaria },
   infoPaciente: { flex: 1 },
   nombre: { fontSize: 16, fontWeight: 'bold', color: paleta.texto },
+  avisoVinculo: { color: paleta.textoSecundario, fontSize: 12, lineHeight: 17, marginBottom: 12, padding: 12, borderRadius: 12, backgroundColor: paleta.suave },
   tipo: { fontSize: 13, color: paleta.primaria, marginTop: 2, fontWeight: '500' },
   insigniaConfirmada: {
     backgroundColor: paleta.suave,
@@ -248,7 +259,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     shadowRadius: 6,
     elevation: 3,
   },
-  textoPrimario: { color: '#ffffff', fontWeight: 'bold', fontSize: 15 },
+  textoPrimario: { color: colorTextoContraste(paleta.primaria), fontWeight: 'bold', fontSize: 15 },
   botonSecundario: {
     flex: 1,
     padding: 15,

@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { obtenerPaleta, PALETAS } from '../theme/tema';
@@ -18,11 +18,11 @@ export default function ModalPaletas({ visible, onCerrar }: Props) {
         <Pressable style={styles.tarjeta} onPress={evento => evento.stopPropagation()}>
           <View style={styles.header}>
             <Text style={styles.titulo}>Color de interfaz</Text>
-            <TouchableOpacity onPress={onCerrar} accessibilityLabel="Cerrar ventana"><Ionicons name="close" size={22} color={tema.textoSecundario} /></TouchableOpacity>
+            <TouchableOpacity onPress={onCerrar} accessibilityRole="button" accessibilityLabel="Cerrar ventana"><Ionicons name="close" size={22} color={tema.textoSecundario} /></TouchableOpacity>
           </View>
           <Text style={styles.subtitulo}>Elige una paleta predeterminada.</Text>
           {PALETAS.map(paleta => (
-            <TouchableOpacity key={paleta.id} style={styles.fila} onPress={() => { actualizarPaleta(paleta.id); onCerrar(); }}>
+            <TouchableOpacity key={paleta.id} style={styles.fila} onPress={() => { void actualizarPaleta(paleta.id).then(guardado => { if (!guardado) { Alert.alert('No se guardó', 'No se pudo guardar el color. Inténtalo de nuevo.'); return; } onCerrar(); }); }}>
               <View style={styles.info}>
                 <View style={[styles.muestra, { backgroundColor: paleta.primaria }]} />
                 <View style={[styles.muestraSuave, { backgroundColor: obtenerPaleta(paleta.id, tema.esOscuro).suave, borderColor: obtenerPaleta(paleta.id, tema.esOscuro).borde }]} />

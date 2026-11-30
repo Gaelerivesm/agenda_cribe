@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import { Apariencia } from '../theme/tema';
 import { validarNombreUsuario } from '../utils/validaciones';
+import { contienePalabraInapropiada, validarCorreo } from '../utils/utilidades';
 
 export interface Usuario {
   id: string;
@@ -17,13 +18,20 @@ export interface Usuario {
   paleta?: string;
   apariencia?: Apariencia;
   modoOscuro?: boolean | 'beige';
+  fotoPerfil?: string;
+  preguntaSeguridad?: string;
+  respuestaSalt?: string;
+  respuestaHash?: string;
+  intensidadHaptica?: 'baja' | 'media' | 'alta' | 'desactivada';
+  horaInicioLaboral?: number;
+  horaFinLaboral?: number;
 }
 
 interface ResultadoAuth {
   exito: boolean;
   error?: string;
-  codigo?: string;
   correo?: string;
+  preguntaSeguridad?: string;
 }
 
 interface AuthContextType {
@@ -31,14 +39,20 @@ interface AuthContextType {
   estaAutenticado: boolean;
   cargandoAuth: boolean;
   iniciarSesion: (usuarioOCorreo: string, password: string) => Promise<ResultadoAuth>;
-  registrarse: (nombre: string, usuario: string, correo: string, telefono: string, password: string, especialidad?: string) => Promise<ResultadoAuth>;
+  registrarse: (nombre: string, usuario: string, correo: string, telefono: string, password: string, especialidad?: string, preguntaSeguridad?: string, respuestaSeguridad?: string) => Promise<ResultadoAuth>;
   cerrarSesion: () => void;
-  generarCodigoRecuperacion: (correoOUser: string) => Promise<ResultadoAuth>;
-  restablecerPassword: (correoOUser: string, codigoIngresado: string, codigoEsperado: string, nuevaPassword: string) => Promise<ResultadoAuth>;
+  obtenerPreguntaSeguridad: (correoOUser: string) => Promise<ResultadoAuth>;
+  encontrarCorreo: (usuarioOTelefono: string) => Promise<ResultadoAuth>;
+  restablecerPassword: (correoOUser: string, respuesta: string, nuevaPassword: string) => Promise<ResultadoAuth>;
   cambiarPassword: (passwordActual: string, nuevaPassword: string) => Promise<ResultadoAuth>;
-  actualizarPerfil: (nombre: string, especialidad?: string) => void;
-  actualizarPaleta: (paleta: string) => void;
-  actualizarApariencia: (apariencia: Apariencia) => void;
+  verificarPasswordActual: (password: string) => Promise<boolean>;
+  actualizarPreguntaSeguridad: (passwordActual: string, pregunta: string, respuesta: string) => Promise<ResultadoAuth>;
+  actualizarIntensidadHaptica: (intensidadHaptica: NonNullable<Usuario['intensidadHaptica']>) => Promise<boolean>;
+  actualizarHorarioLaboral: (inicio: number, fin: number) => Promise<boolean>;
+  actualizarPerfil: (nombre: string, especialidad?: string) => Promise<boolean>;
+  actualizarPaleta: (paleta: string) => Promise<boolean>;
+  actualizarApariencia: (apariencia: Apariencia) => Promise<boolean>;
+  actualizarFotoPerfil: (fotoPerfil: string) => Promise<boolean>;
 }
 
 const CLAVE_CUENTAS = 'agenda_cribe_cuentas_v2';
@@ -121,6 +135,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const telefonoIdentificador = ident.replace(/\D/g, '');
     const identificadorNormalizado = /^\d{10}$/.test(telefonoIdentificador) ? telefonoIdentificador : ident;
     const cuenta = cuentas.find(c => c.correo === identificadorNormalizado || c.usuario === identificadorNormalizado || c.telefono === identificadorNormalizado);
+    if (!cuenta) return { exito: false, error: 'Usuario inválido. Revisa el correo, usuario o teléfono.' };
     const claveIntentos = `${PREFIJO_INTENTOS}${cuenta?.id ?? identificadorNormalizado}`;
     const ahora = Date.now();
     let intentos = { cantidad: 0, bloqueadoHasta: 0 };
@@ -134,8 +149,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       return { exito: false, error: `Demasiados intentos. Vuelve a probar en ${minutos} min.` };
     }
 
-    const hashIngresado = cuenta ? await hashPassword(password, cuenta.passwordSalt) : '';
-    if (!cuenta || hashIngresado !== cuenta.passwordHash) {
+    const hashIngresado = await hashPassword(password, cuenta.passwordSalt);
+    if (hashIngresado !== cuenta.passwordHash) {
       const previos = intentos.bloqueadoHasta > 0 && intentos.bloqueadoHasta <= ahora ? 0 : intentos.cantidad;
       const cantidad = previos + 1;
       const bloqueadoHasta = cantidad >= MAX_INTENTOS ? ahora + BLOQUEO_MS : 0;
@@ -164,20 +179,32 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     correo: string,
     telefono: string,
     password: string,
-    especialidad?: string
+    especialidad?: string,
+    preguntaSeguridad?: string,
+    respuestaSeguridad?: string
   ): Promise<ResultadoAuth> => {
     const email = normalizar(correo);
     const user = normalizar(usuario);
     const validacionUsuario = validarNombreUsuario(user);
     if (!validacionUsuario.valido) return { exito: false, error: validacionUsuario.error };
+    if (!user || /^\p{N}+$/u.test(user)) {
+      return { exito: false, error: 'El nombre de usuario debe incluir letras y no puede ser solo números.' };
+    }
+    if (contienePalabraInapropiada(user) || contienePalabraInapropiada(nombre)) {
+      return { exito: false, error: 'El nombre y el usuario no pueden incluir palabras ofensivas.' };
+    }
     const phone = telefono.replace(/\D/g, '');
+    const validacionCorreo = validarCorreo(email);
+    if (!validacionCorreo.valido) return { exito: false, error: validacionCorreo.error };
     if (!/^\d{10}$/.test(phone)) return { exito: false, error: 'El teléfono debe tener exactamente 10 dígitos.' };
     if (!validarPassword(password)) return { exito: false, error: 'Usa al menos 8 caracteres, un número, una mayúscula y un símbolo.' };
+    if (!preguntaSeguridad?.trim() || !respuestaSeguridad?.trim()) return { exito: false, error: 'Configura una pregunta y respuesta de seguridad.' };
     if (cuentas.some(c => c.correo === email)) return { exito: false, error: 'Ese correo ya está registrado.' };
     if (cuentas.some(c => c.usuario === user)) return { exito: false, error: 'Ese nombre de usuario ya está en uso.' };
     if (cuentas.some(c => c.telefono === phone)) return { exito: false, error: 'Ese teléfono ya está registrado.' };
 
     const passwordSalt = digitosHex(await Crypto.getRandomBytesAsync(16));
+    const respuestaSalt = digitosHex(await Crypto.getRandomBytesAsync(16));
     const nueva: Usuario = {
       id: Crypto.randomUUID(),
       nombre: nombre.trim(),
@@ -186,6 +213,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       telefono: phone,
       passwordSalt,
       passwordHash: await hashPassword(password, passwordSalt),
+      preguntaSeguridad: preguntaSeguridad.trim(),
+      respuestaSalt,
+      respuestaHash: await hashPassword(normalizar(respuestaSeguridad), respuestaSalt),
       especialidad: especialidad?.trim() || 'Terapeuta / Psicólogo',
       paleta: 'rosa',
       apariencia: 'sistema',
@@ -206,32 +236,44 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     void AsyncStorage.removeItem(CLAVE_SESION);
   }, []);
 
-  const generarCodigoRecuperacion = useCallback(async (correoOUser: string): Promise<ResultadoAuth> => {
+  const obtenerPreguntaSeguridad = useCallback(async (correoOUser: string): Promise<ResultadoAuth> => {
     const busqueda = normalizar(correoOUser);
     const telefonoBusqueda = busqueda.replace(/\D/g, '');
     const identificadorNormalizado = /^\d{10}$/.test(telefonoBusqueda) ? telefonoBusqueda : busqueda;
     const cuenta = cuentas.find(c => c.correo === identificadorNormalizado || c.usuario === identificadorNormalizado || c.telefono === identificadorNormalizado);
     if (!cuenta) return { exito: false, error: 'No encontramos ninguna cuenta con ese usuario o correo.' };
 
-    const bytesAleatorios = await Crypto.getRandomBytesAsync(3);
-    const valorNumerico = (bytesAleatorios[0] << 16) | (bytesAleatorios[1] << 8) | bytesAleatorios[2];
-    const codigo = String(100000 + (valorNumerico % 900000));
-    return { exito: true, codigo, correo: cuenta.correo };
+    if (!cuenta.preguntaSeguridad || !cuenta.respuestaSalt || !cuenta.respuestaHash) {
+      return { exito: false, error: 'Esta cuenta no tiene una pregunta de seguridad. Contacta al soporte para recuperar el acceso.' };
+    }
+    return { exito: true, preguntaSeguridad: cuenta.preguntaSeguridad };
+  }, [cuentas]);
+
+  const encontrarCorreo = useCallback(async (usuarioOTelefono: string): Promise<ResultadoAuth> => {
+    const busqueda = normalizar(usuarioOTelefono);
+    const telefonoBusqueda = busqueda.replace(/\D/g, '');
+    const identificadorNormalizado = /^\d{10}$/.test(telefonoBusqueda) ? telefonoBusqueda : busqueda;
+    const cuenta = cuentas.find(c => c.usuario === identificadorNormalizado || c.telefono === identificadorNormalizado);
+    if (!cuenta) return { exito: false, error: 'No encontramos una cuenta con ese usuario o teléfono.' };
+    return { exito: true, correo: cuenta.correo };
   }, [cuentas]);
 
   const restablecerPassword = useCallback(async (
     correoOUser: string,
-    codigoIngresado: string,
-    codigoEsperado: string,
+    respuesta: string,
     nuevaPassword: string
   ): Promise<ResultadoAuth> => {
-    if (codigoIngresado.trim() !== codigoEsperado.trim()) return { exito: false, error: 'El código de verificación no coincide.' };
     if (!validarPassword(nuevaPassword)) return { exito: false, error: 'Usa al menos 8 caracteres, un número, una mayúscula y un símbolo.' };
     const busqueda = normalizar(correoOUser);
     const telefonoBusqueda = busqueda.replace(/\D/g, '');
     const identificadorNormalizado = /^\d{10}$/.test(telefonoBusqueda) ? telefonoBusqueda : busqueda;
     const index = cuentas.findIndex(c => c.correo === identificadorNormalizado || c.usuario === identificadorNormalizado || c.telefono === identificadorNormalizado);
     if (index === -1) return { exito: false, error: 'Cuenta no encontrada.' };
+    const cuenta = cuentas[index];
+    if (!cuenta.respuestaSalt || !cuenta.respuestaHash) return { exito: false, error: 'Esta cuenta no tiene una pregunta de seguridad configurada.' };
+    if (await hashPassword(normalizar(respuesta), cuenta.respuestaSalt) !== cuenta.respuestaHash) {
+      return { exito: false, error: 'La respuesta de seguridad no coincide.' };
+    }
     const passwordSalt = digitosHex(await Crypto.getRandomBytesAsync(16));
     const nuevas = [...cuentas];
     nuevas[index] = { ...nuevas[index], passwordSalt, passwordHash: await hashPassword(nuevaPassword, passwordSalt) };
@@ -252,30 +294,56 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return { exito: true };
   }, [cuentas, guardarCuentas, usuarioActual]);
 
-  const actualizarPerfil = useCallback((nombre: string, especialidad?: string) => {
-    if (!usuarioActual) return;
+  const verificarPasswordActual = useCallback(async (password: string) => {
+    if (!usuarioActual) return false;
+    return await hashPassword(password, usuarioActual.passwordSalt) === usuarioActual.passwordHash;
+  }, [usuarioActual]);
+
+  const actualizarPreguntaSeguridad = useCallback(async (passwordActual: string, pregunta: string, respuesta: string): Promise<ResultadoAuth> => {
+    if (!usuarioActual) return { exito: false, error: 'Inicia sesión para actualizar tu pregunta de seguridad.' };
+    if (!await verificarPasswordActual(passwordActual)) return { exito: false, error: 'La contraseña actual es incorrecta.' };
+    if (!pregunta.trim() || !respuesta.trim()) return { exito: false, error: 'Completa la pregunta y la respuesta.' };
+    const respuestaSalt = digitosHex(await Crypto.getRandomBytesAsync(16));
     const actualizado = {
       ...usuarioActual,
+      preguntaSeguridad: pregunta.trim(),
+      respuestaSalt,
+      respuestaHash: await hashPassword(normalizar(respuesta), respuestaSalt),
+    };
+    const guardado = await guardarCuentas(cuentas.map(c => c.id === actualizado.id ? actualizado : c));
+    if (guardado) setUsuarioActual(actualizado);
+    return guardado ? { exito: true } : { exito: false, error: 'No se pudo guardar el cambio en este dispositivo.' };
+  }, [cuentas, guardarCuentas, usuarioActual, verificarPasswordActual]);
+
+  const actualizarUsuario = useCallback(async (cambios: Partial<Usuario>): Promise<boolean> => {
+    if (!usuarioActual) return false;
+    const actualizado = { ...usuarioActual, ...cambios };
+    const guardado = await guardarCuentas(cuentas.map(c => c.id === actualizado.id ? actualizado : c));
+    if (!guardado) return false;
+    setUsuarioActual(actualizado);
+    return true;
+  }, [cuentas, guardarCuentas, usuarioActual]);
+
+  const actualizarIntensidadHaptica = useCallback((intensidadHaptica: NonNullable<Usuario['intensidadHaptica']>) => actualizarUsuario({ intensidadHaptica }), [actualizarUsuario]);
+
+  const actualizarHorarioLaboral = useCallback((horaInicioLaboral: number, horaFinLaboral: number) => {
+    if (horaInicioLaboral < 0 || horaInicioLaboral > 22 || horaFinLaboral < 1 || horaFinLaboral > 24 || horaFinLaboral <= horaInicioLaboral) return Promise.resolve(false);
+    return actualizarUsuario({ horaInicioLaboral, horaFinLaboral });
+  }, [actualizarUsuario]);
+
+  const actualizarPerfil = useCallback((nombre: string, especialidad?: string) => {
+    if (!usuarioActual) return Promise.resolve(false);
+    return actualizarUsuario({
       nombre: nombre.trim(),
       especialidad: especialidad !== undefined ? especialidad.trim() : usuarioActual.especialidad,
-    };
-    setUsuarioActual(actualizado);
-    void guardarCuentas(cuentas.map(c => c.id === actualizado.id ? actualizado : c));
-  }, [cuentas, guardarCuentas, usuarioActual]);
+    });
+  }, [actualizarUsuario, usuarioActual]);
 
-  const actualizarPaleta = useCallback((paleta: string) => {
-    if (!usuarioActual) return;
-    const actualizado = { ...usuarioActual, paleta };
-    setUsuarioActual(actualizado);
-    void guardarCuentas(cuentas.map(c => c.id === actualizado.id ? actualizado : c));
-  }, [cuentas, guardarCuentas, usuarioActual]);
+  const actualizarPaleta = useCallback((paleta: string) => actualizarUsuario({ paleta }), [actualizarUsuario]);
 
-  const actualizarApariencia = useCallback((apariencia: Apariencia) => {
-    if (!usuarioActual) return;
-    const actualizado = { ...usuarioActual, apariencia };
-    setUsuarioActual(actualizado);
-    void guardarCuentas(cuentas.map(c => c.id === actualizado.id ? actualizado : c));
-  }, [cuentas, guardarCuentas, usuarioActual]);
+  const actualizarApariencia = useCallback((apariencia: Apariencia) => actualizarUsuario({ apariencia }), [actualizarUsuario]);
+
+  const actualizarFotoPerfil = useCallback((fotoPerfil: string) => actualizarUsuario({ fotoPerfil }), [actualizarUsuario]);
 
   const valor = useMemo(() => ({
     usuarioActual: usuarioVisible,
@@ -284,13 +352,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     iniciarSesion,
     registrarse,
     cerrarSesion,
-    generarCodigoRecuperacion,
+    obtenerPreguntaSeguridad,
+    encontrarCorreo,
     restablecerPassword,
     cambiarPassword,
+    verificarPasswordActual,
+    actualizarPreguntaSeguridad,
+    actualizarIntensidadHaptica,
+    actualizarHorarioLaboral,
     actualizarPerfil,
     actualizarPaleta,
     actualizarApariencia,
-  }), [usuarioVisible, cargandoAuth, iniciarSesion, registrarse, cerrarSesion, generarCodigoRecuperacion, restablecerPassword, cambiarPassword, actualizarPerfil, actualizarPaleta, actualizarApariencia]);
+    actualizarFotoPerfil,
+  }), [usuarioVisible, cargandoAuth, iniciarSesion, registrarse, cerrarSesion, obtenerPreguntaSeguridad, encontrarCorreo, restablecerPassword, cambiarPassword, verificarPasswordActual, actualizarPreguntaSeguridad, actualizarIntensidadHaptica, actualizarHorarioLaboral, actualizarPerfil, actualizarPaleta, actualizarApariencia, actualizarFotoPerfil]);
 
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>;
 };

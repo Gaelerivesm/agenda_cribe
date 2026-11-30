@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, TextInput, Modal, ScrollView, Pressable,
   KeyboardAvoidingView, Platform, Alert, BackHandler,
@@ -7,10 +7,10 @@ import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { Paciente, DatosPaciente } from '../context/PacientesContext';
 import { formatearFecha } from '../context/CitasContext';
-import { fechaLarga } from '../utils/utilidades';
-import { OPCIONES_PRONOMBRES } from '../utils/catalogos';
+import { contienePalabraInapropiada, fechaLarga, formatearTelefono10, validarCorreo } from '../utils/utilidades';
 import { useAuth } from '../context/AuthContext';
-import { obtenerPaleta } from '../theme/tema';
+import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
+import { OPCIONES_PRONOMBRES } from '../utils/catalogos';
 
 interface Props {
   visible: boolean;
@@ -39,9 +39,15 @@ function FormularioContenido({
   const [nombre, setNombre] = useState(paciente?.nombre ?? '');
   const [pronombres, setPronombres] = useState(paciente?.pronombres ?? '');
   const [fechaNacimiento, setFechaNacimiento] = useState(paciente?.fechaNacimiento ?? '');
-  const [telefono, setTelefono] = useState(paciente?.telefono ?? '');
+  const [telefono, setTelefono] = useState(formatearTelefono10(paciente?.telefono ?? ''));
   const [correo, setCorreo] = useState(paciente?.correo ?? '');
   const [mostrarSelector, setMostrarSelector] = useState(false);
+
+  const hayCambios = nombre !== (paciente?.nombre ?? '')
+    || pronombres !== (paciente?.pronombres ?? '')
+    || fechaNacimiento !== (paciente?.fechaNacimiento ?? '')
+    || telefono !== formatearTelefono10(paciente?.telefono ?? '')
+    || correo !== (paciente?.correo ?? '');
 
   const alCambiarFecha = (evento: DateTimePickerEvent, valor?: Date) => {
     if (Platform.OS === 'android') setMostrarSelector(false);
@@ -55,37 +61,37 @@ function FormularioContenido({
     return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   };
 
-  const hayCambios = (
-    nombre !== (paciente?.nombre ?? '') ||
-    pronombres !== (paciente?.pronombres ?? '') ||
-    fechaNacimiento !== (paciente?.fechaNacimiento ?? '') ||
-    telefono !== (paciente?.telefono ?? '') ||
-    correo !== (paciente?.correo ?? '')
-  );
-
-  const guardar = () => {
+  const guardar = useCallback(() => {
     if (!nombre.trim()) {
       Alert.alert('Falta información', 'Escribe el nombre del paciente.');
       return;
     }
-    if (telefono.trim() && !/^[\d\s+()-]{7,}$/.test(telefono.trim())) {
-      Alert.alert('Teléfono inválido', 'Usa solo números, espacios, + o guiones.');
+    if (contienePalabraInapropiada(nombre)) {
+      Alert.alert('Nombre no permitido', 'El nombre del paciente no puede incluir palabras ofensivas.');
       return;
     }
-    if (correo.trim() && !/^\S+@\S+\.\S+$/.test(correo.trim())) {
-      Alert.alert('Correo inválido', 'Revisa que el correo tenga el formato nombre@dominio.com.');
+    const telefonoDigitos = telefono.replace(/\D/g, '');
+    if (telefono.trim() && !/^\d{10}$/.test(telefonoDigitos)) {
+      Alert.alert('Teléfono inválido', 'Ingresa un número de teléfono de 10 dígitos.');
       return;
+    }
+    if (correo.trim()) {
+      const validacionCorreo = validarCorreo(correo);
+      if (!validacionCorreo.valido) {
+        Alert.alert('Correo inválido', validacionCorreo.error);
+        return;
+      }
     }
     onGuardar({
       nombre: nombre.trim(),
       pronombres: pronombres.trim(),
       fechaNacimiento,
-      telefono: telefono.trim(),
-      correo: correo.trim(),
+      telefono: telefonoDigitos,
+      correo: correo.trim().toLowerCase(),
     });
-  };
+  }, [correo, fechaNacimiento, nombre, onGuardar, pronombres, telefono]);
 
-  const intentarCerrar = () => {
+  const intentarCerrar = useCallback(() => {
     if (!hayCambios) {
       onCerrar();
       return;
@@ -110,11 +116,11 @@ function FormularioContenido({
         },
       ]
     );
-  };
+  }, [guardar, hayCambios, onCerrar]);
 
   useEffect(() => {
     registrarIntentarCerrar(intentarCerrar);
-  });
+  }, [intentarCerrar, registrarIntentarCerrar]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -122,42 +128,37 @@ function FormularioContenido({
       return true;
     });
     return () => sub.remove();
-  }, [hayCambios, nombre, pronombres, fechaNacimiento, telefono, correo]);
-
-  const seleccionarPronombre = (valor: string) => {
-    if (valor === '') {
-      setPronombres('');
-    } else if (pronombres === valor) {
-      setPronombres('');
-    } else {
-      setPronombres(valor);
-    }
-  };
+  }, [intentarCerrar]);
 
   return (
     <Pressable style={styles.contenedor} onPress={evento => evento.stopPropagation()}>
-      <ScrollView contentContainerStyle={styles.scrollContenido} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContenido}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        automaticallyAdjustKeyboardInsets
+        showsVerticalScrollIndicator={false}
+      >
           <View style={styles.header}>
             <Text style={styles.titulo}>{paciente ? 'Editar paciente' : 'Nuevo paciente'}</Text>
             <TouchableOpacity onPress={intentarCerrar} accessibilityLabel="Cerrar ventana">
               <Ionicons name="close" size={24} color={paleta.textoSecundario} />
             </TouchableOpacity>
           </View>
-          <Text style={styles.label}>Nombre completo</Text>
-          <TextInput style={styles.input} value={nombre} onChangeText={setNombre} placeholder="Nombre del paciente" />
+          <Text style={styles.label}>Nombre completo *</Text>
+          <TextInput style={styles.input} value={nombre} onChangeText={setNombre} placeholder="Nombre del paciente" placeholderTextColor={paleta.textoSecundario} />
 
           <Text style={styles.label}>Pronombres (opcional)</Text>
           <View style={styles.filaPronombres}>
             {OPCIONES_PRONOMBRES.map(opcion => {
-              const activo = opcion.valor === ''
-                ? pronombres === ''
-                : pronombres === opcion.valor;
+              const activo = pronombres.trim().toLowerCase() === opcion.valor.toLowerCase();
               return (
                 <TouchableOpacity
                   key={opcion.label}
                   style={[styles.botonPronombre, activo && styles.botonPronombreActivo]}
-                  onPress={() => seleccionarPronombre(opcion.valor)}
+                  onPress={() => setPronombres(activo && opcion.valor !== '' ? '' : opcion.valor)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: activo }}
                 >
                   <Text style={[styles.textoPronombre, activo && styles.textoPronombreActivo]}>
                     {opcion.label}
@@ -194,6 +195,8 @@ function FormularioContenido({
                 locale="es-MX"
                 display={Platform.OS === 'ios' ? 'spinner' : 'default'}
                 accentColor={paleta.primaria}
+                themeVariant={paleta.esOscuro ? 'dark' : 'light'}
+                textColor={paleta.texto}
                 onChange={alCambiarFecha}
               />
               {Platform.OS === 'ios' ? (
@@ -204,16 +207,31 @@ function FormularioContenido({
             </View>
           ) : null}
 
-          <Text style={styles.label}>Teléfono</Text>
-          <TextInput style={styles.input} value={telefono} onChangeText={setTelefono} placeholder="10 dígitos" keyboardType="phone-pad" />
+          <Text style={styles.label}>Teléfono (10 dígitos)</Text>
+          <TextInput
+            style={styles.input}
+            value={telefono}
+            onChangeText={valor => setTelefono(formatearTelefono10(valor))}
+            placeholder="614 555 0101"
+            placeholderTextColor={paleta.textoSecundario}
+            keyboardType="phone-pad"
+            maxLength={12}
+          />
 
           <Text style={styles.label}>Correo electrónico</Text>
-          <TextInput style={styles.input} value={correo} onChangeText={setCorreo} placeholder="paciente@correo.com" keyboardType="email-address" autoCapitalize="none" />
+          <TextInput
+            style={styles.input}
+            value={correo}
+            onChangeText={setCorreo}
+            placeholder="paciente@gmail.com"
+            placeholderTextColor={paleta.textoSecundario}
+            keyboardType="email-address"
+            autoCapitalize="none"
+          />
 
           <TouchableOpacity style={styles.botonGuardar} onPress={guardar}>
             <Text style={styles.textoGuardar}>Guardar paciente</Text>
           </TouchableOpacity>
-        </KeyboardAvoidingView>
       </ScrollView>
     </Pressable>
   );
@@ -233,9 +251,12 @@ export default function FormularioPaciente({ visible, paciente, onCerrar, onGuar
     }
   };
 
+  useEffect(() => { intentarCerrarRef.current = onCerrar; }, [onCerrar]);
+
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={manejarPeticionCerrar}>
-      <Pressable style={styles.fondo} onPress={manejarPeticionCerrar}>
+      <KeyboardAvoidingView style={styles.fondo} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={manejarPeticionCerrar} />
         {visible ? (
           <FormularioContenido
             key={paciente?.id ?? 'nuevo'}
@@ -249,14 +270,14 @@ export default function FormularioPaciente({ visible, paciente, onCerrar, onGuar
             }}
           />
         ) : null}
-      </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.create({
   fondo: { flex: 1, backgroundColor: 'rgba(0,0,0,0.42)', justifyContent: 'flex-end' },
-  contenedor: { maxHeight: '90%', backgroundColor: paleta.tarjeta, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 22, paddingTop: 20 },
+  contenedor: { width: '100%', maxHeight: '90%', backgroundColor: paleta.tarjeta, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 22, paddingTop: 20 },
   scrollContenido: { paddingBottom: 28 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 },
   titulo: { fontSize: 20, fontWeight: 'bold', color: paleta.texto },
@@ -277,6 +298,6 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   botonListo: { alignItems: 'center', padding: 8 },
   textoListo: { color: paleta.primaria, fontWeight: 'bold' },
   botonGuardar: { alignItems: 'center', backgroundColor: paleta.primaria, padding: 15, borderRadius: 14, marginTop: 8 },
-  textoGuardar: { color: '#fff', fontSize: 15, fontWeight: 'bold' },
+  textoGuardar: { color: colorTextoContraste(paleta.primaria), fontSize: 15, fontWeight: 'bold' },
 });
 

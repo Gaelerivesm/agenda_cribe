@@ -8,9 +8,10 @@ import AgendarCitaModal from '../components/AgendarCitaModal';
 import FormularioPaciente from '../components/Formulariopaciente';
 import BotonAccionesRapidas from '../components/BotonAccionesRapidas';
 import { PacientesContext } from '../context/PacientesContext';
-import { obtenerPaleta } from '../theme/tema';
+import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { useAuth } from '../context/AuthContext';
 import { obtenerEstadoCita } from '../utils/citas';
+import { reproducirHaptico } from '../utils/retroalimentacion';
 
 type Vista = 'Semana' | 'Mes' | 'Año';
 type TipoAnimacion = 'izquierda' | 'derecha';
@@ -113,6 +114,7 @@ export default function PantallaCalendario() {
 
   const [fechaActiva, setFechaActiva] = useState<Date>(hoy);
   const [vistaActiva, setVistaActiva] = useState<Vista>('Semana');
+  const [verJornadaCompleta, setVerJornadaCompleta] = useState(false);
 
   const [modalVisible, setModalVisible] = useState(false);
   const [modalPacienteVisible, setModalPacienteVisible] = useState(false);
@@ -120,6 +122,13 @@ export default function PantallaCalendario() {
   const [pacienteInicialModal, setPacienteInicialModal] = useState<string | undefined>(undefined);
 
   const fechaActivaStr = formatearFecha(fechaActiva);
+  const horaInicioLaboral = usuarioActual?.horaInicioLaboral ?? 8;
+  const horaFinLaboral = usuarioActual?.horaFinLaboral ?? 20;
+  const horasLaborales = useMemo(() => {
+    const horas = HORAS_DIA.filter((_, hora) => hora >= horaInicioLaboral && hora < horaFinLaboral);
+    if (fechaActivaStr === hoyStr) horas.push(`${String(ahora.getHours()).padStart(2, '0')}:00`);
+    return [...new Set(horas)].sort();
+  }, [horaInicioLaboral, horaFinLaboral, fechaActivaStr, hoyStr, ahora]);
 
   const citasPorFecha = useMemo(() => {
     const mapa: Record<string, Cita[]> = {};
@@ -150,8 +159,9 @@ export default function PantallaCalendario() {
   }, [vistaActiva, moverDias, moverMeses, moverAnios]);
 
   const cambiarPeriodoAnimado = useCallback((n: number) => {
+    reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja');
     transVista.animar(n < 0 ? 'derecha' : 'izquierda', () => moverPeriodo(n));
-  }, [moverPeriodo, transVista]);
+  }, [moverPeriodo, transVista, usuarioActual?.intensidadHaptica]);
 
   const panFranja = useMemo(
     () =>
@@ -203,6 +213,7 @@ export default function PantallaCalendario() {
 
   const cambiarVista = (nueva: Vista, fechaDestino?: Date) => {
     if (nueva === vistaActiva && !fechaDestino) return;
+    reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja');
     const tipo: TipoAnimacion = VISTAS.indexOf(nueva) > VISTAS.indexOf(vistaActiva) ? 'izquierda' : 'derecha';
     transVista.animar(tipo, () => {
       setVistaActiva(nueva);
@@ -232,14 +243,8 @@ export default function PantallaCalendario() {
   }, [route.nuevaCita, route.paciente]);
 
   const renderPuntos = (fechaStr: string) => {
-    const cantidad = Math.min((citasPorFecha[fechaStr] ?? []).length, 3);
-    return (
-      <View style={styles.contenedorPuntos}>
-        {Array.from({ length: cantidad }).map((_, i) => (
-          <View key={i} style={styles.punto} />
-        ))}
-      </View>
-    );
+    const cantidad = (citasPorFecha[fechaStr] ?? []).length;
+    return cantidad > 0 ? <Text style={styles.indicadorCitas}>{cantidad}</Text> : <View style={styles.contenedorPuntos} />;
   };
 
   const renderSemana = () => {
@@ -257,7 +262,7 @@ export default function PantallaCalendario() {
               const seleccionado = str === fechaActivaStr;
               const esHoy = str === hoyStr;
               return (
-                <TouchableOpacity key={index} style={styles.columnaDia} onPress={() => setFechaActiva(dia)}>
+                <TouchableOpacity key={index} style={styles.columnaDia} onPress={() => { reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja'); setFechaActiva(dia); }}>
                   <Text style={[styles.letraDia, seleccionado && styles.letraDiaSeleccionada]}>
                     {LETRAS_DIA[dia.getDay()]}
                   </Text>
@@ -280,14 +285,19 @@ export default function PantallaCalendario() {
         </View>
 
         <Animated.View style={[styles.flex, transLista.estilo]} {...panLista.panHandlers}>
-          <Text style={styles.etiquetaFecha}>{etiquetaFechaLarga(fechaActiva, hoyStr)}</Text>
+          <View style={styles.resumenDia}>
+            <Text style={styles.etiquetaFecha}>{etiquetaFechaLarga(fechaActiva, hoyStr)} · {citasDelDia.length} {citasDelDia.length === 1 ? 'cita' : 'citas'}</Text>
+            <TouchableOpacity style={styles.botonHorario} onPress={() => setVerJornadaCompleta(mostrar => !mostrar)} accessibilityRole="button" accessibilityLabel={verJornadaCompleta ? 'Mostrar horario laboral' : 'Mostrar las 24 horas'}>
+              <Text style={styles.textoBotonHorario}>{verJornadaCompleta ? 'Horario laboral' : 'Ver 24 h'}</Text>
+            </TouchableOpacity>
+          </View>
 
           <ScrollView contentContainerStyle={styles.scrollTimeline} showsVerticalScrollIndicator={false}>
-            {HORAS_DIA.map(hora => {
+            {(verJornadaCompleta ? HORAS_DIA : horasLaborales).map(hora => {
               const prefijo = hora.slice(0, 2);
               const citasHora = citasDelDia.filter(c => c.hora.slice(0, 2) === prefijo);
               return (
-                <View key={hora} style={styles.filaHora}>
+                <View key={hora} style={[styles.filaHora, fechaActivaStr === hoyStr && hora === `${String(ahora.getHours()).padStart(2, '0')}:00` && styles.filaHoraActual]}>
                   <Text style={styles.textoHora}>{hora}</Text>
                   <View style={styles.contenedorCita}>
                     {citasHora.length > 0 ? (
@@ -300,10 +310,10 @@ export default function PantallaCalendario() {
                               <View style={styles.badgeEstado}>
                                 <Text style={[styles.textoBadgeEstado, {
                                   color: obtenerEstadoCita(cita.fecha, cita.hora, ahora) === 'En curso'
-                                    ? '#047857'
+                                    ? (paleta.esOscuro ? '#34D399' : '#047857')
                                     : obtenerEstadoCita(cita.fecha, cita.hora, ahora) === 'Cita pasada'
                                     ? paleta.textoSecundario
-                                    : '#B45309',
+                                    : (paleta.esOscuro ? '#FBBF24' : '#B45309'),
                                 }]}>
                                   {obtenerEstadoCita(cita.fecha, cita.hora, ahora)}
                                 </Text>
@@ -319,12 +329,16 @@ export default function PantallaCalendario() {
                             <TouchableOpacity
                               style={styles.botonAccionIcono}
                               onPress={() => router.push({ pathname: '/notas/[citaId]', params: { citaId: cita.id, modo: 'ver' } })}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Ver notas de ${cita.paciente}`}
                             >
                               <Ionicons name="eye-outline" size={18} color={paleta.primaria} />
                             </TouchableOpacity>
                             <TouchableOpacity
                               style={styles.botonAccionIcono}
                               onPress={() => abrirModalEditar(cita)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Editar cita de ${cita.paciente}`}
                             >
                               <Ionicons name="pencil-outline" size={18} color={paleta.primaria} />
                             </TouchableOpacity>
@@ -365,7 +379,7 @@ export default function PantallaCalendario() {
               const seleccionado = str === fechaActivaStr;
               const esHoy = str === hoyStr;
               return (
-                <TouchableOpacity key={j} style={styles.celdaMes} onPress={() => cambiarVista('Semana', fecha)}>
+              <TouchableOpacity key={j} style={styles.celdaMes} onPress={() => cambiarVista('Semana', fecha)} accessibilityRole="button" accessibilityLabel={`Ver agenda del ${dia} de ${NOMBRES_MESES[mes]}`}>
                   <View style={[styles.circuloMes, seleccionado && styles.circuloSeleccionado]}>
                     <Text
                       style={[
@@ -396,7 +410,7 @@ export default function PantallaCalendario() {
         style={styles.miniMes}
         onPress={() => cambiarVista('Mes', new Date(anio, indiceMes, 1))}
       >
-        <Text style={styles.miniMesTitulo}>{NOMBRES_MESES[indiceMes].slice(0, 3)}</Text>
+    <Text style={styles.miniMesTitulo}>{NOMBRES_MESES[indiceMes].slice(0, 3)} · {Object.entries(citasPorFecha).filter(([fecha]) => fecha.startsWith(`${anio}-${String(indiceMes + 1).padStart(2, '0')}-`)).reduce((total, [, lista]) => total + lista.length, 0)}</Text>
         <View style={styles.miniFila}>
           {LETRAS_DIA.map((l, i) => (
             <Text key={i} style={styles.miniCabecera}>{l}</Text>
@@ -406,10 +420,12 @@ export default function PantallaCalendario() {
           <View key={i} style={styles.miniFila}>
             {fila.map((dia, j) => {
               const esHoy = dia !== null && dia === hoy.getDate() && indiceMes === hoy.getMonth() && anio === hoy.getFullYear();
+              const fechaCelda = dia === null ? '' : `${anio}-${String(indiceMes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+              const ocupado = Boolean(fechaCelda && (citasPorFecha[fechaCelda]?.length ?? 0) > 0);
               return (
                 <View key={j} style={styles.miniCelda}>
                   {dia !== null ? (
-                    <View style={[styles.miniCirculo, esHoy && styles.circuloSeleccionado]}>
+                    <View style={[styles.miniCirculo, ocupado && styles.miniCirculoOcupado, esHoy && styles.circuloSeleccionado]}>
                       <Text style={[styles.miniNumero, esHoy && styles.numeroSeleccionado]}>{dia}</Text>
                     </View>
                   ) : null}
@@ -440,10 +456,10 @@ export default function PantallaCalendario() {
               <Text style={styles.tituloAnio}>{fechaActiva.getFullYear()}</Text>
             </Text>
             <View style={styles.controlesFlechas}>
-              <TouchableOpacity onPress={() => cambiarPeriodoAnimado(-1)} style={styles.botonFlecha}>
+              <TouchableOpacity onPress={() => cambiarPeriodoAnimado(-1)} style={styles.botonFlecha} accessibilityRole="button" accessibilityLabel="Periodo anterior">
                 <Ionicons name="chevron-back" size={18} color={paleta.textoSecundario} />
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => cambiarPeriodoAnimado(1)} style={styles.botonFlecha}>
+              <TouchableOpacity onPress={() => cambiarPeriodoAnimado(1)} style={styles.botonFlecha} accessibilityRole="button" accessibilityLabel="Periodo siguiente">
                 <Ionicons name="chevron-forward" size={18} color={paleta.textoSecundario} />
               </TouchableOpacity>
             </View>
@@ -473,7 +489,7 @@ export default function PantallaCalendario() {
       </Animated.View>
 
       {/* FAB Magenta */}
-      <BotonAccionesRapidas paleta={paleta} style={styles.botonFlotante} onPress={() => abrirModalNueva()} onAgregarCita={() => abrirModalNueva()} onAgregarPaciente={() => setModalPacienteVisible(true)} />
+      <BotonAccionesRapidas paleta={paleta} intensidadHaptica={usuarioActual?.intensidadHaptica ?? 'baja'} style={styles.botonFlotante} onPress={() => abrirModalNueva()} onAgregarCita={() => abrirModalNueva()} onAgregarPaciente={() => setModalPacienteVisible(true)} />
 
       <AgendarCitaModal
         visible={modalVisible}
@@ -524,9 +540,9 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     gap: 8,
   },
   botonFlecha: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: paleta.tarjeta,
     justifyContent: 'center',
     alignItems: 'center',
@@ -605,7 +621,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     fontWeight: 'bold',
   },
   numeroSeleccionado: {
-    color: '#ffffff',
+    color: paleta.esOscuro ? '#121214' : '#ffffff',
     fontWeight: 'bold',
   },
   contenedorPuntos: {
@@ -621,6 +637,10 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     borderRadius: 2.5,
     backgroundColor: paleta.primaria,
   },
+  indicadorCitas: { minWidth: 15, height: 15, lineHeight: 15, overflow: 'hidden', textAlign: 'center', borderRadius: 8, backgroundColor: paleta.primaria, color: colorTextoContraste(paleta.primaria), fontSize: 9, fontWeight: 'bold', marginTop: 3 },
+  resumenDia: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: 16 },
+  botonHorario: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 12, backgroundColor: paleta.suave },
+  textoBotonHorario: { color: paleta.primaria, fontSize: 12, fontWeight: '700' },
   etiquetaFecha: {
     fontSize: 13,
     fontWeight: 'bold',
@@ -638,6 +658,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     minHeight: 70,
     alignItems: 'flex-start',
   },
+  filaHoraActual: { backgroundColor: paleta.suave, borderLeftWidth: 3, borderLeftColor: paleta.primaria },
   textoHora: {
     width: 50,
     fontSize: 12,
@@ -716,8 +737,11 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   },
   botonAccionIcono: {
     backgroundColor: paleta.tarjeta,
-    padding: 6,
-    borderRadius: 8,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: paleta.borde,
   },
@@ -778,7 +802,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     borderColor: paleta.inputBorde,
   },
   miniMesTitulo: {
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: 'bold',
     color: paleta.primaria,
     marginBottom: 6,
@@ -787,6 +811,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   miniCabecera: { flex: 1, fontSize: 8, color: paleta.textoSecundario, textAlign: 'center', marginBottom: 2 },
   miniCelda: { flex: 1, height: 16, alignItems: 'center', justifyContent: 'center' },
   miniCirculo: { width: 14, height: 14, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
+  miniCirculoOcupado: { borderBottomWidth: 2, borderBottomColor: paleta.primaria },
   miniNumero: { fontSize: 8, color: paleta.texto },
 
   botonFlotante: {
@@ -825,7 +850,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   filaSwitch: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
   labelSwitch: { fontSize: 14, fontWeight: 'bold', color: paleta.texto },
   botonGuardar: { backgroundColor: paleta.primaria, padding: 15, borderRadius: 14, alignItems: 'center' },
-  textoBotonGuardar: { color: '#ffffff', fontWeight: 'bold', fontSize: 16 },
+  textoBotonGuardar: { color: colorTextoContraste(paleta.primaria), fontWeight: 'bold', fontSize: 16 },
   botonEliminar: { padding: 15, borderRadius: 14, alignItems: 'center', marginTop: 10, marginBottom: 20, borderWidth: 1, borderColor: '#dc2626' },
   textoBotonEliminar: { color: '#dc2626', fontWeight: 'bold', fontSize: 15 },
   espacioFinal: { height: 20 },

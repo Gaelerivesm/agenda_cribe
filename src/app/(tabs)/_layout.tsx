@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Animated, PanResponder, View, useWindowDimensions } from 'react-native';
+import { Animated, PanResponder, useWindowDimensions, View, Text } from 'react-native';
 import { router, Tabs, useSegments } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import { obtenerPaleta } from '../../theme/tema';
+import { reproducirHaptico } from '../../utils/retroalimentacion';
 
 const ICONOS = {
   index: 'home',
@@ -17,12 +18,11 @@ const ICONOS = {
 const RUTAS_TABS = ['/(tabs)', '/(tabs)/calendario', '/(tabs)/pacientes', '/(tabs)/notificaciones', '/(tabs)/perfil'] as const;
 const NOMBRES_TABS = ['index', 'calendario', 'pacientes', 'notificaciones', 'perfil'] as const;
 
+/** Resuelve el índice del tab activo a partir de los segmentos de Expo Router. */
 function obtenerIndiceTab(segmentos: string[]): number {
-  const rutaActual = segmentos[segmentos.length - 1];
-  if (!rutaActual || rutaActual === '(tabs)') {
-    return 0;
-  }
-  return NOMBRES_TABS.indexOf(rutaActual as (typeof NOMBRES_TABS)[number]);
+  if (segmentos[0] !== '(tabs)') return -1;
+  const nombreTab = segmentos[1] || 'index';
+  return NOMBRES_TABS.indexOf(nombreTab as (typeof NOMBRES_TABS)[number]);
 }
 
 export default function TabLayout() {
@@ -31,22 +31,23 @@ export default function TabLayout() {
   const segmentos = useSegments();
   const paleta = obtenerPaleta(usuarioActual?.paleta, usuarioActual?.modoOscuro);
   const [desplazamiento] = useState(() => new Animated.Value(0));
+  const [previewTab, setPreviewTab] = useState<number | null>(null);
   const { width: anchoPantalla } = useWindowDimensions();
+  const indiceActual = obtenerIndiceTab(segmentos);
 
   const responderDeslizamiento = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, gesto) =>
-      Math.abs(gesto.dx) > 20 && Math.abs(gesto.dx) > Math.abs(gesto.dy) * 1.5,
+      indiceActual >= 0 &&
+      Math.abs(gesto.dx) > 20 &&
+      Math.abs(gesto.dx) > Math.abs(gesto.dy) * 1.5,
     onPanResponderTerminationRequest: () => false,
     onPanResponderMove: (_, gesto) => {
-      const indiceActual = obtenerIndiceTab(segmentos);
-      const vaHaciaDerecha = gesto.dx < 0;
-      const enExtremo = (vaHaciaDerecha && indiceActual >= NOMBRES_TABS.length - 1) ||
-                        (!vaHaciaDerecha && indiceActual <= 0);
-      const factor = enExtremo ? 0.15 : 0.45;
-      desplazamiento.setValue(gesto.dx * factor);
+      const enBorde =
+        (indiceActual === 0 && gesto.dx > 0) ||
+        (indiceActual === RUTAS_TABS.length - 1 && gesto.dx < 0);
+      desplazamiento.setValue(gesto.dx * (enBorde ? 0.15 : 0.45));
     },
     onPanResponderRelease: (_, gesto) => {
-      const indiceActual = obtenerIndiceTab(segmentos);
       if (indiceActual < 0 || Math.abs(gesto.dx) < 60) {
         Animated.spring(desplazamiento, { toValue: 0, useNativeDriver: true, speed: 22, bounciness: 4 }).start();
         return;
@@ -57,17 +58,32 @@ export default function TabLayout() {
         return;
       }
       const direccion = gesto.dx < 0 ? -1 : 1;
-      Animated.timing(desplazamiento, { toValue: direccion * anchoPantalla, duration: 140, useNativeDriver: true }).start(() => {
+      setPreviewTab(siguiente);
+      reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja');
+      Animated.timing(desplazamiento, { toValue: direccion * anchoPantalla, duration: 140, useNativeDriver: true }).start(({ finished }) => {
+        if (!finished) { setPreviewTab(null); return; }
         router.navigate(RUTAS_TABS[siguiente]);
+        setPreviewTab(null);
         desplazamiento.setValue(-direccion * anchoPantalla);
-        requestAnimationFrame(() => Animated.timing(desplazamiento, { toValue: 0, duration: 180, useNativeDriver: true }).start());
+        requestAnimationFrame(() =>
+          Animated.timing(desplazamiento, { toValue: 0, duration: 180, useNativeDriver: true }).start()
+        );
       });
     },
-    onPanResponderTerminate: () => Animated.spring(desplazamiento, { toValue: 0, useNativeDriver: true }).start(),
-  }), [segmentos, desplazamiento, anchoPantalla]);
-
+    onPanResponderTerminate: () => {
+      Animated.spring(desplazamiento, { toValue: 0, useNativeDriver: true }).start();
+    },
+  }), [indiceActual, desplazamiento, anchoPantalla, usuarioActual?.intensidadHaptica]);
   return (
-    <View style={{ flex: 1, backgroundColor: paleta.fondo }} {...responderDeslizamiento.panHandlers}>
+    <View style={{ flex: 1, backgroundColor: paleta.tarjeta }} {...responderDeslizamiento.panHandlers}>
+      {previewTab !== null ? (
+        <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: previewTab < indiceActual ? 0 : undefined, right: previewTab > indiceActual ? 0 : undefined, width: Math.min(190, anchoPantalla * 0.48), alignItems: 'center', justifyContent: 'center', backgroundColor: paleta.tarjeta, padding: 18 }}>
+          <Ionicons name={(ICONOS[NOMBRES_TABS[previewTab]] ?? 'ellipse') as keyof typeof Ionicons.glyphMap} size={34} color={paleta.primaria} />
+          <View style={{ height: 10 }} />
+          <Text style={{ color: paleta.texto, fontSize: 16, fontWeight: '700', textAlign: 'center' }}>Vista previa</Text>
+          <Text style={{ color: paleta.textoSecundario, fontSize: 13, marginTop: 4 }}>{NOMBRES_TABS[previewTab] === 'index' ? 'Inicio' : NOMBRES_TABS[previewTab][0].toUpperCase() + NOMBRES_TABS[previewTab].slice(1)}</Text>
+        </View>
+      ) : null}
       <Animated.View style={{ flex: 1, transform: [{ translateX: desplazamiento }] }}>
       <Tabs
         screenOptions={({ route }) => ({
@@ -89,14 +105,13 @@ export default function TabLayout() {
         },
       })}
       >
-        <Tabs.Screen name="index" options={{ title: 'Inicio' }} />
-        <Tabs.Screen name="calendario" options={{ title: 'Calendario' }} />
-        <Tabs.Screen name="pacientes" options={{ title: 'Pacientes' }} />
-        <Tabs.Screen name="notificaciones" options={{ title: 'Notificaciones' }} />
-        <Tabs.Screen name="perfil" options={{ title: 'Perfil' }} />
+        <Tabs.Screen name="index" options={{ title: 'Inicio' }} listeners={{ tabPress: () => reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja') }} />
+        <Tabs.Screen name="calendario" options={{ title: 'Calendario' }} listeners={{ tabPress: () => reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja') }} />
+        <Tabs.Screen name="pacientes" options={{ title: 'Pacientes' }} listeners={{ tabPress: () => reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja') }} />
+        <Tabs.Screen name="notificaciones" options={{ title: 'Notificaciones' }} listeners={{ tabPress: () => reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja') }} />
+        <Tabs.Screen name="perfil" options={{ title: 'Perfil' }} listeners={{ tabPress: () => reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja') }} />
       </Tabs>
       </Animated.View>
     </View>
   );
 }
-

@@ -1,4 +1,4 @@
-import React, { createContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
+import React, { createContext, useState, useEffect, useCallback, useMemo, ReactNode, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from './AuthContext';
 
@@ -9,6 +9,7 @@ export interface Paciente {
   telefono: string;
   correo: string;
   pronombres?: string;
+  archivado?: boolean;
 }
 
 export type DatosPaciente = Omit<Paciente, 'id'>;
@@ -17,9 +18,11 @@ interface PacientesContextType {
   pacientes: Paciente[];
   cargando: boolean;
   recargar: () => Promise<void>;
-  agregarPaciente: (datos: DatosPaciente) => void;
+  agregarPaciente: (datos: DatosPaciente) => string;
   editarPaciente: (id: string, datos: DatosPaciente) => void;
   eliminarPaciente: (id: string) => void;
+  archivarPaciente: (id: string) => void;
+  restaurarPaciente: (id: string) => void;
 }
 
 const CLAVE_ALMACENAMIENTO = 'agenda_cribe_pacientes_v2';
@@ -66,12 +69,15 @@ export const PacientesProvider = ({ children }: { children: ReactNode }) => {
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [cargando, setCargando] = useState(true);
   const [usuarioDatosId, setUsuarioDatosId] = useState<string | null>(null);
+  const cargaToken = useRef(0);
 
   const cargarPacientes = useCallback(async (id: string) => {
+    const token = ++cargaToken.current;
     setCargando(true);
     const claveUsuario = `${CLAVE_ALMACENAMIENTO}:${id}`;
     try {
       const guardado = await AsyncStorage.getItem(claveUsuario);
+      if (token !== cargaToken.current) return;
       if (guardado) {
         setPacientes(JSON.parse(guardado));
       } else {
@@ -79,9 +85,12 @@ export const PacientesProvider = ({ children }: { children: ReactNode }) => {
           AsyncStorage.getItem(CLAVE_DUENO_ANTIGUO),
           AsyncStorage.getItem(CLAVE_ANTIGUA),
         ]);
+        if (token !== cargaToken.current) return;
         if (!duenoAntiguo && antiguo) {
           await AsyncStorage.setItem(claveUsuario, antiguo);
+          if (token !== cargaToken.current) return;
           await AsyncStorage.setItem(CLAVE_DUENO_ANTIGUO, id);
+          if (token !== cargaToken.current) return;
           setPacientes(JSON.parse(antiguo));
         } else {
           setPacientes([]);
@@ -90,9 +99,9 @@ export const PacientesProvider = ({ children }: { children: ReactNode }) => {
       setUsuarioDatosId(id);
     } catch (error) {
       console.log('Error al cargar pacientes', error);
-      setPacientes([]);
+      if (token === cargaToken.current) setPacientes([]);
     } finally {
-      setCargando(false);
+      if (token === cargaToken.current) setCargando(false);
     }
   }, []);
 
@@ -106,6 +115,7 @@ export const PacientesProvider = ({ children }: { children: ReactNode }) => {
     if (cargandoAuth) return;
     const sincronizar = async () => {
       if (!usuarioId) {
+        cargaToken.current += 1;
         await Promise.resolve();
         if (!activo) return;
         setPacientes([]);
@@ -113,11 +123,14 @@ export const PacientesProvider = ({ children }: { children: ReactNode }) => {
         setCargando(false);
         return;
       }
+      setPacientes([]);
+      setUsuarioDatosId(null);
       await cargarPacientes(usuarioId);
     };
     void sincronizar();
     return () => {
       activo = false;
+      cargaToken.current += 1;
     };
   }, [cargandoAuth, usuarioId, cargarPacientes]);
 
@@ -131,6 +144,7 @@ export const PacientesProvider = ({ children }: { children: ReactNode }) => {
   const agregarPaciente = useCallback((datos: DatosPaciente) => {
     const nuevo: Paciente = { ...datos, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` };
     setPacientes(prev => [...prev, nuevo]);
+    return nuevo.id;
   }, []);
 
   const editarPaciente = useCallback((id: string, datos: DatosPaciente) => {
@@ -141,10 +155,24 @@ export const PacientesProvider = ({ children }: { children: ReactNode }) => {
     setPacientes(prev => prev.filter(p => p.id !== id));
   }, []);
 
-  const valor = useMemo(
-    () => ({ pacientes, cargando, recargar, agregarPaciente, editarPaciente, eliminarPaciente }),
-    [pacientes, cargando, recargar, agregarPaciente, editarPaciente, eliminarPaciente]
-  );
+  const archivarPaciente = useCallback((id: string) => {
+    setPacientes(prev => prev.map(p => p.id === id ? { ...p, archivado: true } : p));
+  }, []);
+
+  const restaurarPaciente = useCallback((id: string) => {
+    setPacientes(prev => prev.map(p => p.id === id ? { ...p, archivado: false } : p));
+  }, []);
+
+  const valor = useMemo(() => ({
+    pacientes: usuarioId && usuarioDatosId === usuarioId ? pacientes : [],
+    cargando: cargando || Boolean(usuarioId && usuarioDatosId !== usuarioId),
+    recargar,
+    agregarPaciente,
+    editarPaciente,
+    eliminarPaciente,
+    archivarPaciente,
+    restaurarPaciente,
+  }), [pacientes, cargando, usuarioId, usuarioDatosId, recargar, agregarPaciente, editarPaciente, eliminarPaciente, archivarPaciente, restaurarPaciente]);
 
   return <PacientesContext.Provider value={valor}>{children}</PacientesContext.Provider>;
 };

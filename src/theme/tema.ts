@@ -111,3 +111,14 @@ export const obtenerTema = (id?: string, modo?: boolean | 'beige'): Tema => {
 };
 
 export const obtenerPaleta = (id?: string, modo?: boolean | 'beige'): Tema => obtenerTema(id, modo);
+
+export const colorTextoContraste = (color: string) => {
+  const hex = color.replace('#', '');
+  if (!/^[0-9a-f]{6}$/i.test(hex)) return '#FFFFFF';
+  const canales = [0, 2, 4].map(indice => {
+    const canal = parseInt(hex.slice(indice, indice + 2), 16) / 255;
+    return canal <= 0.04045 ? canal / 12.92 : ((canal + 0.055) / 1.055) ** 2.4;
+  });
+  const luminancia = 0.2126 * canales[0] + 0.7152 * canales[1] + 0.0722 * canales[2];
+  return luminancia > 0.179 ? '#111827' : '#FFFFFF';
+};

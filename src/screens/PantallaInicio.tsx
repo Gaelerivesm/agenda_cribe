@@ -9,8 +9,9 @@ import { PacientesContext, diasParaCumple, edadQueCumple } from '../context/Paci
 import AgendarCitaModal from '../components/AgendarCitaModal';
 import FormularioPaciente from '../components/Formulariopaciente';
 import BotonAccionesRapidas from '../components/BotonAccionesRapidas';
-import { obtenerPaleta } from '../theme/tema';
+import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { iniciales, fechaLarga, fechaCorta } from '../utils/utilidades';
+import { obtenerEstadoCita } from '../utils/citas';
 
 const DIAS_SEMANA = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 
@@ -46,13 +47,13 @@ export default function PantallaInicio() {
   // Fecha legible para el encabezado (ej. Lunes, 9 de noviembre de 2026)
   const fechaTextoHoy = `${DIAS_SEMANA[ahora.getDay()]}, ${fechaLarga(hoyStr)}`;
 
-  const { citasHoy, completadasHoy, pendientesHoy, proximaCita } = useMemo(() => {
+  const { citasHoy, completadasHoy, pendientesHoy, proximaCita } = (() => {
     const hoy = citas.filter(c => c.fecha === hoyStr);
     const futuras = citas
       .filter(c => `${c.fecha} ${c.hora}` >= marcaAhora)
       .sort((a, b) => `${a.fecha} ${a.hora}`.localeCompare(`${b.fecha} ${b.hora}`));
 
-    const completadas = hoy.filter(c => `${c.fecha} ${c.hora}` < marcaAhora).length;
+    const completadas = hoy.filter(c => obtenerEstadoCita(c.fecha, c.hora, ahora) === 'Cita pasada').length;
     const pendientes = hoy.length - completadas;
 
     return {
@@ -61,7 +62,7 @@ export default function PantallaInicio() {
       pendientesHoy: Math.max(0, pendientes),
       proximaCita: futuras[0] || null,
     };
-  }, [citas, hoyStr, marcaAhora]);
+  })();
 
   const cumpleanosProximos = useMemo(() => pacientes
     .map(paciente => ({
@@ -139,7 +140,7 @@ export default function PantallaInicio() {
             </View>
 
             <View style={styles.filaPieCita}>
-              <Text style={styles.horaTextoCita}>{proximaCita.hora} hrs</Text>
+              <Text style={styles.horaTextoCita}>{proximaCita.hora} hrs · {proximaCita.fecha === hoyStr ? 'Hoy' : proximaCita.fecha === formatearFecha(new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() + 1)) ? 'Mañana' : fechaLarga(proximaCita.fecha)}</Text>
               <View style={styles.badgeConfirmada}>
                 <Text style={styles.textoBadgeConfirmada}>
                   {proximaCita.confirmada ? 'Confirmada' : 'Por confirmar'}
@@ -182,10 +183,8 @@ export default function PantallaInicio() {
                       </View>
                     </View>
                     <Text style={styles.nombreCumple} numberOfLines={1}>{paciente.nombre}</Text>
-                    <Text style={styles.detalleCumple}>
-                      {fechaCorta(paciente.fechaNacimiento)}
-                      {edad !== null ? ` · Cumple ${edad}` : ''}
-                    </Text>
+                    <Text style={styles.detalleCumple}>{fechaCorta(paciente.fechaNacimiento)}</Text>
+                    {edad !== null ? <Text style={styles.detalleCumple}>Cumple {edad}</Text> : null}
                   </TouchableOpacity>
                 );
               })}
@@ -196,7 +195,7 @@ export default function PantallaInicio() {
       </ScrollView>
 
       {/* Botón Flotante FAB */}
-      <BotonAccionesRapidas paleta={paleta} style={[styles.botonFlotante, { backgroundColor: paleta.primaria }]} onPress={abrirNuevaCita} onAgregarCita={abrirNuevaCita} onAgregarPaciente={() => setModalNuevoPaciente(true)} />
+      <BotonAccionesRapidas paleta={paleta} intensidadHaptica={usuarioActual?.intensidadHaptica ?? 'baja'} style={[styles.botonFlotante, { backgroundColor: paleta.primaria }]} onPress={abrirNuevaCita} onAgregarCita={abrirNuevaCita} onAgregarPaciente={() => setModalNuevoPaciente(true)} />
 
       {/* Modal para agendar cita rápida */}
       <AgendarCitaModal
@@ -268,11 +267,11 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   tituloResumen: {
     fontSize: 20,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: colorTextoContraste(paleta.primaria),
   },
   fraseResumen: {
     fontSize: 13,
-    color: 'rgba(255, 255, 255, 0.85)',
+    color: colorTextoContraste(paleta.primaria),
     marginTop: 4,
     marginBottom: 16,
   },
@@ -294,7 +293,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   },
   textoMetricaProgreso: {
     fontSize: 12,
-    color: '#FFFFFF',
+    color: colorTextoContraste(paleta.primaria),
     fontWeight: '600',
   },
   seccionTitulo: {
@@ -436,7 +435,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     color: paleta.textoSecundario,
   },
   textoAvatarCumpleHoy: {
-    color: '#FFFFFF',
+    color: colorTextoContraste(paleta.primaria),
   },
   badgeDias: {
     backgroundColor: paleta.inputFondo,
@@ -453,7 +452,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     color: paleta.textoSecundario,
   },
   textoBadgeDiasHoy: {
-    color: '#FFFFFF',
+    color: colorTextoContraste(paleta.primaria),
   },
   nombreCumple: {
     fontSize: 14,

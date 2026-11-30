@@ -19,4 +19,3 @@ export const OPCIONES_PRONOMBRES = [
   { label: 'Elle', valor: 'Elle' },
   { label: 'Sin especificar', valor: '' },
 ] as const;
-

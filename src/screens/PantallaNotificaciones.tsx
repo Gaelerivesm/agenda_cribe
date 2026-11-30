@@ -7,7 +7,7 @@ import { CitasContext, Cita, formatearFecha } from '../context/CitasContext';
 import { PacientesContext, Paciente, diasParaCumple, edadQueCumple } from '../context/PacientesContext';
 import { marcaAhora, marcaTiempo, etiquetaRelativa, fechaCorta } from '../utils/utilidades';
 import { useAuth } from '../context/AuthContext';
-import { obtenerPaleta } from '../theme/tema';
+import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 
 type NombreIcono = keyof typeof Ionicons.glyphMap;
 
@@ -44,7 +44,7 @@ export default function PantallaNotificaciones() {
 
     return {
       citasHoy: futuras.filter(c => c.fecha === hoyStr),
-      porConfirmar: futuras.filter(c => !c.confirmada).slice(0, 10),
+      porConfirmar: futuras.filter(c => !c.confirmada && c.fecha !== hoyStr).slice(0, 10),
       cumpleanos: cumples,
     };
   }, [citas, pacientes]);
@@ -127,7 +127,8 @@ export default function PantallaNotificaciones() {
                 paleta.suave,
                 `${c.hora} hrs`,
                 `${c.paciente} · ${c.tipo}`,
-                () => abrirCita(c)
+                () => abrirCita(c),
+                !c.confirmada ? { texto: 'Confirmar', alPresionar: () => setCitaPendienteConfirmacion(c) } : undefined
               )
             )}
           </View>
@@ -248,7 +249,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     paddingHorizontal: 14,
     borderRadius: 12,
   },
-  textoAccion: { color: '#ffffff', fontSize: 12, fontWeight: 'bold' },
+  textoAccion: { color: colorTextoContraste(paleta.primaria), fontSize: 12, fontWeight: 'bold' },
   fondoModal: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 24 },
   dialogoConfirmacion: { width: '100%', maxWidth: 380, backgroundColor: paleta.tarjeta, borderRadius: 22, padding: 24, alignItems: 'center', borderWidth: 1, borderColor: paleta.borde, elevation: 8 },
   iconoConfirmacion: { width: 58, height: 58, borderRadius: 29, backgroundColor: paleta.suave, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
@@ -258,7 +259,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   botonCancelarConfirmacion: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: 'center', backgroundColor: paleta.inputFondo, borderWidth: 1, borderColor: paleta.inputBorde },
   textoCancelarConfirmacion: { color: paleta.texto, fontSize: 14, fontWeight: '600' },
   botonAceptarConfirmacion: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: 'center', backgroundColor: paleta.primaria },
-  textoAceptarConfirmacion: { color: '#ffffff', fontSize: 14, fontWeight: '700' },
+  textoAceptarConfirmacion: { color: colorTextoContraste(paleta.primaria), fontSize: 14, fontWeight: '700' },
   vacioContenedor: { alignItems: 'center', marginTop: 80 },
   vacioTitulo: { fontSize: 18, fontWeight: 'bold', color: paleta.textoSecundario, marginTop: 12 },
   vacioTexto: { fontSize: 14, color: paleta.textoSecundario, marginTop: 4 },

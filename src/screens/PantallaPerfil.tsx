@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, Modal, TextInput, ScrollView, Pressable, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, Modal, TextInput, ScrollView, Pressable, KeyboardAvoidingView, Platform, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { iniciales } from '../utils/utilidades';
 import ModalCambioPassword from '../components/ModalCambioPassword';
 import ModalPaletas from '../components/ModalPaletas';
-import { obtenerPaleta, Apariencia } from '../theme/tema';
+import { colorTextoContraste, obtenerPaleta, Apariencia } from '../theme/tema';
 import SelectorEspecialidad from '../components/SelectorEspecialidad';
 import { router } from 'expo-router';
 import { CitasContext } from '../context/CitasContext';
@@ -21,11 +22,12 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
   const insets = useSafeAreaInsets();
   const citas = React.useContext(CitasContext);
   const pacientes = React.useContext(PacientesContext);
-  const { usuarioActual, cerrarSesion, actualizarPerfil, actualizarApariencia } = useAuth();
+  const { usuarioActual, cerrarSesion, actualizarPerfil, actualizarApariencia, actualizarFotoPerfil, actualizarIntensidadHaptica, actualizarHorarioLaboral } = useAuth();
 
   const [modalEditarVisible, setModalEditarVisible] = useState(false);
   const [modalPasswordVisible, setModalPasswordVisible] = useState(false);
   const [modalPaletasVisible, setModalPaletasVisible] = useState(false);
+  const [aspectoExpandido, setAspectoExpandido] = useState(false);
   const [nuevoNombre, setNuevoNombre] = useState(usuarioActual?.nombre || '');
   const [nuevaEspecialidad, setNuevaEspecialidad] = useState(usuarioActual?.especialidad || '');
 
@@ -56,9 +58,36 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
       Alert.alert('Nombre vacío', 'Por favor ingresa un nombre válido.');
       return;
     }
-    actualizarPerfil(nuevoNombre, nuevaEspecialidad);
-    setModalEditarVisible(false);
-    Alert.alert('Éxito', 'Información de perfil actualizada correctamente.');
+    void actualizarPerfil(nuevoNombre, nuevaEspecialidad).then(guardado => {
+      if (!guardado) { Alert.alert('No se guardó', 'No se pudieron guardar los cambios. Inténtalo de nuevo.'); return; }
+      setModalEditarVisible(false);
+      Alert.alert('Éxito', 'Información de perfil actualizada correctamente.');
+    });
+  };
+
+  const seleccionarFoto = async () => {
+    try {
+      const permiso = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permiso.granted) { Alert.alert('Permiso necesario', 'Permite el acceso a tus fotos para elegir una imagen de perfil.'); return; }
+      const seleccion = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.75 });
+      if (seleccion.canceled || !seleccion.assets[0]) return;
+      const guardado = await actualizarFotoPerfil(seleccion.assets[0].uri);
+      Alert.alert(guardado ? 'Foto actualizada' : 'No se guardó', guardado ? 'La foto de perfil quedó guardada en este dispositivo.' : 'No se pudo guardar la foto. Inténtalo de nuevo.');
+    } catch {
+      Alert.alert('No se pudo abrir la galería', 'Inténtalo de nuevo.');
+    }
+  };
+
+  const cambiarApariencia = async (valor: Apariencia) => {
+    if (!await actualizarApariencia(valor)) Alert.alert('No se guardó', 'No se pudo guardar el aspecto seleccionado.');
+  };
+
+  const moverHoraLaboral = async (tipo: 'inicio' | 'fin', delta: number) => {
+    const inicio = usuarioActual?.horaInicioLaboral ?? 8;
+    const fin = usuarioActual?.horaFinLaboral ?? 20;
+    const nuevoInicio = tipo === 'inicio' ? Math.max(0, Math.min(fin - 1, inicio + delta)) : inicio;
+    const nuevoFin = tipo === 'fin' ? Math.max(inicio + 1, Math.min(24, fin + delta)) : fin;
+    if (!await actualizarHorarioLaboral(nuevoInicio, nuevoFin)) Alert.alert('No se guardó', 'No se pudo guardar el horario laboral.');
   };
 
   const configurarNotificaciones = async () => {
@@ -68,8 +97,12 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
         Alert.alert('Permiso necesario', 'Activa las notificaciones de Agenda Cribe en los ajustes del teléfono para recibir recordatorios.');
         return;
       }
-      if (citas && pacientes) await sincronizarNotificaciones(citas.citas, pacientes.pacientes);
-      Alert.alert('Recordatorios activados', 'Recibirás avisos 24 horas y 1 hora antes de tus citas, y un día antes de los cumpleaños.');
+      const resumen = citas && pacientes ? await sincronizarNotificaciones(citas.citas, pacientes.pacientes) : null;
+      if (resumen?.omitidas) {
+        Alert.alert('Recordatorios parcialmente activados', `Se programaron ${resumen.programadas}. El sistema no permitió crear ${resumen.omitidas}; se volverán a intentar al abrir la app.`);
+      } else {
+        Alert.alert('Recordatorios activados', 'Recibirás avisos 24 horas y 1 hora antes de tus citas y el día de los cumpleaños.');
+      }
     } catch {
       Alert.alert('No se pudo activar', 'Revisa los permisos de notificaciones en los ajustes del teléfono.');
     }
@@ -88,9 +121,10 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* Tarjeta de perfil con avatar grande */}
         <View style={styles.tarjetaPerfil}>
-          <View style={[styles.avatarGrande, { backgroundColor: paleta.suave, borderColor: paleta.borde }]}>
-            <Text style={[styles.textoAvatarGrande, { color: paleta.primaria }]}>{inicialesDoc}</Text>
-          </View>
+          <TouchableOpacity onPress={() => { void seleccionarFoto(); }} accessibilityRole="button" accessibilityLabel="Cambiar foto de perfil" style={[styles.avatarGrande, { backgroundColor: paleta.suave, borderColor: paleta.borde }]}>
+            {usuarioActual?.fotoPerfil ? <Image source={{ uri: usuarioActual.fotoPerfil }} style={styles.fotoPerfil} /> : <Text style={[styles.textoAvatarGrande, { color: paleta.primaria }]}>{inicialesDoc}</Text>}
+            <View style={styles.badgeCambiarFoto}><Ionicons name="camera" size={13} color={colorTextoContraste(paleta.primaria)} /></View>
+          </TouchableOpacity>
           <Text style={styles.nombreDoctor}>{usuarioActual?.nombre || 'Profesional de la salud'}</Text>
           <Text style={styles.especialidadDoctor}>{usuarioActual?.especialidad || 'Especialidad no registrada'}</Text>
           {usuarioActual?.correo ? <Text style={styles.correoDoctor}>{usuarioActual.correo}</Text> : null}
@@ -98,7 +132,17 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
 
         {/* Selector de aspecto */}
         <View style={styles.seccionAspecto}>
-          <Text style={styles.etiquetaSeccion}>ASPECTO</Text>
+          <TouchableOpacity style={styles.botonAspectoSeccion} onPress={() => setAspectoExpandido(expandido => !expandido)} accessibilityRole="button" accessibilityState={{ expanded: aspectoExpandido }}>
+            <View style={styles.filaAspectoSeccion}>
+              <Ionicons name="color-palette-outline" size={20} color={paleta.primaria} />
+              <View style={styles.infoAspectoSeccion}>
+                <Text style={styles.textoAspectoSeccion}>Aspecto</Text>
+                <Text style={styles.descripcionAspectoSeccion}>Tema, color, horario e interacción háptica</Text>
+              </View>
+            </View>
+            <Ionicons name={aspectoExpandido ? 'chevron-up' : 'chevron-down'} size={18} color={paleta.textoSecundario} />
+          </TouchableOpacity>
+          {aspectoExpandido ? (
           <View style={styles.tarjetaAspecto}>
             <View style={styles.filaAspecto}>
               <View style={styles.infoAspecto}>
@@ -113,12 +157,38 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
               {([
                 ['sistema', 'Sistema'], ['claro', 'Blanco'], ['oscuro', 'Negro'], ['beige', 'Beige'],
               ] as [Apariencia, string][]).map(([valor, etiqueta]) => (
-                <TouchableOpacity key={valor} style={[styles.botonApariencia, apariencia === valor && styles.aparienciaActiva]} onPress={() => actualizarApariencia(valor)}>
+                <TouchableOpacity key={valor} style={[styles.botonApariencia, apariencia === valor && styles.aparienciaActiva]} onPress={() => { void cambiarApariencia(valor); }}>
                   <Text style={[styles.textoApariencia, apariencia === valor && styles.textoAparienciaActiva]}>{etiqueta}</Text>
                 </TouchableOpacity>
               ))}
             </View>
+            <Text style={styles.subtituloHaptica}>Horario laboral del calendario</Text>
+            <Text style={styles.descripcionHorario}>La agenda semanal abre este intervalo; puedes consultar las 24 horas desde el calendario.</Text>
+            <View style={styles.filaHorario}>
+              <Text style={styles.etiquetaHorario}>Inicio</Text>
+              <TouchableOpacity style={styles.botonAjusteHorario} onPress={() => { void moverHoraLaboral('inicio', -1); }} accessibilityLabel="Una hora antes para iniciar jornada"><Ionicons name="remove" size={18} color={paleta.primaria} /></TouchableOpacity>
+              <Text style={styles.valorHorario}>{String(usuarioActual?.horaInicioLaboral ?? 8).padStart(2, '0')}:00</Text>
+              <TouchableOpacity style={styles.botonAjusteHorario} onPress={() => { void moverHoraLaboral('inicio', 1); }} accessibilityLabel="Una hora después para iniciar jornada"><Ionicons name="add" size={18} color={paleta.primaria} /></TouchableOpacity>
+              <Text style={styles.etiquetaHorario}>Fin</Text>
+              <TouchableOpacity style={styles.botonAjusteHorario} onPress={() => { void moverHoraLaboral('fin', -1); }} accessibilityLabel="Una hora antes para terminar jornada"><Ionicons name="remove" size={18} color={paleta.primaria} /></TouchableOpacity>
+              <Text style={styles.valorHorario}>{String(usuarioActual?.horaFinLaboral ?? 20).padStart(2, '0')}:00</Text>
+              <TouchableOpacity style={styles.botonAjusteHorario} onPress={() => { void moverHoraLaboral('fin', 1); }} accessibilityLabel="Una hora después para terminar jornada"><Ionicons name="add" size={18} color={paleta.primaria} /></TouchableOpacity>
+            </View>
+            <TouchableOpacity style={styles.botonColorAspecto} onPress={() => setModalPaletasVisible(true)} accessibilityRole="button">
+              <Ionicons name="color-palette-outline" size={18} color={paleta.primaria} />
+              <Text style={styles.textoColorAspecto}>Color de interfaz</Text>
+              <Ionicons name="chevron-forward" size={17} color={paleta.textoSecundario} />
+            </TouchableOpacity>
+            <Text style={styles.subtituloHaptica}>Retroalimentación háptica</Text>
+            <View style={styles.opcionesApariencia}>
+              {([['baja', 'Baja'], ['media', 'Media'], ['alta', 'Alta'], ['desactivada', 'No'] ] as const).map(([valor, etiqueta]) => (
+                <TouchableOpacity key={valor} style={[styles.botonApariencia, (usuarioActual?.intensidadHaptica ?? 'baja') === valor && styles.aparienciaActiva]} onPress={() => { void actualizarIntensidadHaptica(valor).then(ok => { if (!ok) Alert.alert('No se guardó', 'No se pudo guardar la intensidad háptica.'); }); }}>
+                  <Text style={[styles.textoApariencia, (usuarioActual?.intensidadHaptica ?? 'baja') === valor && styles.textoAparienciaActiva]}>{etiqueta}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           </View>
+          ) : null}
         </View>
 
         {/* Menú de opciones */}
@@ -134,14 +204,6 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
             <View style={styles.filaOpcion}>
               <Ionicons name="person-outline" size={20} color={paleta.textoSecundario} style={styles.iconoOpcion} />
               <Text style={styles.textoOpcion}>Editar información personal</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={paleta.textoSecundario} />
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.opcionItem} onPress={() => setModalPaletasVisible(true)}>
-            <View style={styles.filaOpcion}>
-              <Ionicons name="color-palette-outline" size={20} color={paleta.primaria} style={styles.iconoOpcion} />
-              <Text style={styles.textoOpcion}>Color de interfaz</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={paleta.textoSecundario} />
           </TouchableOpacity>
@@ -191,10 +253,10 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
 
       {/* Modal para editar información personal */}
       <Modal visible={modalEditarVisible} transparent animationType="fade" onRequestClose={() => setModalEditarVisible(false)}>
-        <Pressable style={styles.modalFondo} onPress={() => setModalEditarVisible(false)}>
+        <KeyboardAvoidingView style={styles.modalFondo} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setModalEditarVisible(false)} />
           <Pressable style={styles.modalTarjeta} onPress={evento => evento.stopPropagation()}>
-            <ScrollView keyboardShouldPersistTaps="handled">
-              <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
                 <View style={styles.modalEncabezado}>
                   <Text style={styles.modalTitulo}>Editar información</Text>
                   <TouchableOpacity onPress={() => setModalEditarVisible(false)} accessibilityLabel="Cerrar ventana">
@@ -203,12 +265,13 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
                 </View>
                 <Text style={styles.modalSubtitulo}>Actualiza tus datos profesionales:</Text>
 
-                <Text style={styles.labelModal}>Nombre completo:</Text>
+                <Text style={styles.labelModal}>Nombre completo *:</Text>
                 <TextInput
                   style={styles.inputModal}
                   value={nuevoNombre}
                   onChangeText={setNuevoNombre}
                   placeholder="Ej. Dr. Alejandro Ruiz"
+                  placeholderTextColor={paleta.textoSecundario}
                 />
 
                 <Text style={styles.labelModal}>Especialidad:</Text>
@@ -225,10 +288,9 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
                     <Text style={styles.textoModalGuardar}>Guardar</Text>
                   </TouchableOpacity>
                 </View>
-              </KeyboardAvoidingView>
             </ScrollView>
           </Pressable>
-        </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
       <ModalCambioPassword visible={modalPasswordVisible} onCerrar={() => setModalPasswordVisible(false)} />
       <ModalPaletas visible={modalPaletasVisible} onCerrar={() => setModalPaletasVisible(false)} />
@@ -269,6 +331,8 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     fontWeight: 'bold',
     color: paleta.primaria,
   },
+  fotoPerfil: { width: 80, height: 80, borderRadius: 40 },
+  badgeCambiarFoto: { position: 'absolute', right: -2, bottom: 0, width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: paleta.primaria, borderWidth: 2, borderColor: paleta.tarjeta },
   nombreDoctor: { fontSize: 20, fontWeight: 'bold', color: paleta.texto },
   especialidadDoctor: { fontSize: 13, color: paleta.textoSecundario, marginTop: 4 },
   correoDoctor: { fontSize: 12, color: paleta.textoSecundario, marginTop: 2 },
@@ -284,6 +348,11 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     paddingHorizontal: 4,
     letterSpacing: 0.8,
   },
+  botonAspectoSeccion: { minHeight: 66, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: paleta.tarjeta, borderWidth: 1, borderColor: paleta.borde, borderRadius: 18, marginBottom: 8 },
+  filaAspectoSeccion: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  infoAspectoSeccion: { gap: 2 },
+  textoAspectoSeccion: { color: paleta.texto, fontSize: 15, fontWeight: '700' },
+  descripcionAspectoSeccion: { color: paleta.textoSecundario, fontSize: 12 },
   tarjetaAspecto: {
     backgroundColor: paleta.tarjeta,
     borderRadius: 20,
@@ -305,7 +374,15 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   botonApariencia: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: 10, backgroundColor: paleta.inputFondo, borderWidth: 1, borderColor: paleta.inputBorde },
   aparienciaActiva: { backgroundColor: paleta.primaria, borderColor: paleta.primaria },
   textoApariencia: { color: paleta.textoSecundario, fontSize: 11, fontWeight: '600' },
-  textoAparienciaActiva: { color: '#fff' },
+  textoAparienciaActiva: { color: colorTextoContraste(paleta.primaria) },
+  botonColorAspecto: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: paleta.inputBorde, marginTop: 16, paddingTop: 10 },
+  textoColorAspecto: { flex: 1, color: paleta.texto, fontSize: 14, fontWeight: '600' },
+  subtituloHaptica: { color: paleta.textoSecundario, fontSize: 13, fontWeight: '700', marginTop: 16 },
+  descripcionHorario: { color: paleta.textoSecundario, fontSize: 12, marginTop: 4 },
+  filaHorario: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3, marginTop: 8 },
+  etiquetaHorario: { color: paleta.textoSecundario, fontSize: 11, fontWeight: '600' },
+  botonAjusteHorario: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: paleta.suave },
+  valorHorario: { color: paleta.texto, fontSize: 12, fontWeight: '700' },
   infoAspecto: { flexDirection: 'row', alignItems: 'center', flex: 1, gap: 12 },
   textosAspecto: { flex: 1 },
   nombreModo: { fontSize: 14, fontWeight: '700', color: paleta.texto },
@@ -370,6 +447,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     padding: 22,
     width: '100%',
     maxWidth: 340,
+    maxHeight: '90%',
     borderWidth: 1,
     borderColor: paleta.borde,
     shadowColor: '#000',
@@ -428,7 +506,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     borderRadius: 10,
   },
   textoModalGuardar: {
-    color: '#ffffff',
+    color: colorTextoContraste(paleta.primaria),
     fontWeight: 'bold',
   },
 });

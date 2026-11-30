@@ -20,9 +20,10 @@ import SelectorEspecialidad from '../components/SelectorEspecialidad';
 import { useAuth, validarPassword } from '../context/AuthContext';
 import { ESPECIALIDADES_TERAPIA } from '../utils/catalogos';
 import { validarNombreUsuario } from '../utils/validaciones';
-import { obtenerPaleta } from '../theme/tema';
+import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
+import { formatearTelefono10, validarCorreo } from '../utils/utilidades';
 
-type ModoPantalla = 'login' | 'registro' | 'recuperar_solicitar' | 'recuperar_verificar';
+type ModoPantalla = 'login' | 'registro' | 'recuperar_solicitar' | 'recuperar_verificar' | 'recuperar_correo';
 
 export default function PantallaLogin() {
   usePreventScreenCapture();
@@ -30,7 +31,7 @@ export default function PantallaLogin() {
   const esquemaSistema = useColorScheme();
   const paleta = useMemo(() => obtenerPaleta('rosa', esquemaSistema === 'dark'), [esquemaSistema]);
   const styles = useMemo(() => crearStyles(paleta), [paleta]);
-  const { iniciarSesion, registrarse, generarCodigoRecuperacion, restablecerPassword } = useAuth();
+  const { iniciarSesion, registrarse, obtenerPreguntaSeguridad, encontrarCorreo, restablecerPassword } = useAuth();
 
   const [modo, setModo] = useState<ModoPantalla>('login');
 
@@ -48,14 +49,17 @@ export default function PantallaLogin() {
   const [passwordRegistro, setPasswordRegistro] = useState('');
   const [mostrarPassRegistro, setMostrarPassRegistro] = useState(false);
   const [confirmarPassRegistro, setConfirmarPassRegistro] = useState('');
+  const [mostrarConfirmarPassRegistro, setMostrarConfirmarPassRegistro] = useState(false);
+  const [correoEncontrado, setCorreoEncontrado] = useState('');
+  const [preguntaRegistro, setPreguntaRegistro] = useState('');
+  const [respuestaRegistro, setRespuestaRegistro] = useState('');
 
   // Campos Recuperar Contraseña
   const [identificadorRecuperar, setIdentificadorRecuperar] = useState('');
-  const [codigoGenerado, setCodigoGenerado] = useState('');
-  const [codigoIngresado, setCodigoIngresado] = useState('');
+  const [preguntaRecuperacion, setPreguntaRecuperacion] = useState('');
+  const [respuestaRecuperacion, setRespuestaRecuperacion] = useState('');
   const [nuevaPassword, setNuevaPassword] = useState('');
   const [confirmarNuevaPassword, setConfirmarNuevaPassword] = useState('');
-  const [correoDestinoSimulado, setCorreoDestinoSimulado] = useState('');
 
   const reglasPassword = [
     { texto: 'Al menos 8 caracteres', cumple: passwordRegistro.length >= 8 },
@@ -86,7 +90,9 @@ export default function PantallaLogin() {
       !usuarioRegistro.trim() ||
       !correoRegistro.trim() ||
       !telefonoRegistro.trim() ||
-      !passwordRegistro.trim()
+      !passwordRegistro.trim() ||
+      !preguntaRegistro.trim() ||
+      !respuestaRegistro.trim()
     ) {
       Alert.alert('Faltan campos', 'Por favor completa los campos obligatorios del registro.');
       return;
@@ -98,8 +104,9 @@ export default function PantallaLogin() {
       return;
     }
 
-    if (!/^\S+@\S+\.\S+$/.test(correoRegistro.trim())) {
-      Alert.alert('Correo inválido', 'Por favor escribe un correo válido (ej. usuario@correo.com).');
+    const validacionCorreo = validarCorreo(correoRegistro);
+    if (!validacionCorreo.valido) {
+      Alert.alert('Correo inválido', validacionCorreo.error);
       return;
     }
 
@@ -124,7 +131,9 @@ export default function PantallaLogin() {
       correoRegistro,
       telefonoRegistro,
       passwordRegistro,
-      especialidadRegistro || 'Terapeuta / Psicólogo'
+      especialidadRegistro || 'Terapeuta / Psicólogo',
+      preguntaRegistro,
+      respuestaRegistro
     );
     if (!res.exito) {
       Alert.alert('No se pudo registrar', res.error || 'Error al crear la cuenta');
@@ -135,38 +144,53 @@ export default function PantallaLogin() {
   };
 
   const manejarCambioTelefono = (valor: string) => {
-    const digitos = valor.replace(/\D/g, '').slice(0, 10);
-    const formateado = digitos.replace(/^(\d{3})(?=\d)/, '$1 ').replace(/^(\d{3} \d{3})(?=\d)/, '$1 ');
-    setTelefonoRegistro(formateado);
+    setTelefonoRegistro(formatearTelefono10(valor));
   };
 
-  // Manejar Solicitud de Código (Paso 1 recuperación)
+  const manejarCambioUsuario = (valor: string) => {
+    let digitos = 0;
+    setUsuarioRegistro(valor.replace(/\p{N}/gu, digito => {
+      digitos += 1;
+      return digitos <= 3 ? digito : '';
+    }));
+  };
+
+  const manejarOlvidoCorreo = async () => {
+    if (!identificadorRecuperar.trim()) {
+      Alert.alert('Dato requerido', 'Escribe tu nombre de usuario o teléfono registrado.');
+      return;
+    }
+    const resultado = await encontrarCorreo(identificadorRecuperar);
+    if (!resultado.exito || !resultado.correo) {
+      Alert.alert('No encontramos la cuenta', resultado.error || 'Revisa el usuario o teléfono.');
+      return;
+    }
+    const [usuario, dominio] = resultado.correo.split('@');
+    setCorreoEncontrado(`${usuario.slice(0, 2)}${'*'.repeat(Math.max(3, usuario.length - 2))}@${dominio}`);
+  };
+
+  // Obtener la pregunta de seguridad asociada a la cuenta.
   const manejarSolicitarCodigo = async () => {
     if (!identificadorRecuperar.trim()) {
       Alert.alert('Dato requerido', 'Escribe el correo o usuario de la cuenta que deseas recuperar.');
       return;
     }
 
-    const res = await generarCodigoRecuperacion(identificadorRecuperar);
+    const res = await obtenerPreguntaSeguridad(identificadorRecuperar);
     if (!res.exito) {
       Alert.alert('Error', res.error || 'No se encontró la cuenta');
       return;
     }
 
-    setCodigoGenerado(res.codigo!);
-    setCorreoDestinoSimulado(res.correo!);
+    setPreguntaRecuperacion(res.preguntaSeguridad!);
+    setRespuestaRecuperacion('');
     setModo('recuperar_verificar');
   };
 
   // Manejar Restablecer Clave (Paso 2 recuperación)
   const manejarRestablecerClave = async () => {
-    if (!codigoIngresado.trim()) {
-      Alert.alert('Código faltante', 'Por favor escribe el código de 6 dígitos.');
-      return;
-    }
-
-    if (codigoIngresado.trim() !== codigoGenerado) {
-      Alert.alert('Código incorrecto', 'El código ingresado no coincide con el generado.');
+    if (!respuestaRecuperacion.trim()) {
+      Alert.alert('Respuesta faltante', 'Escribe la respuesta de seguridad.');
       return;
     }
 
@@ -180,7 +204,7 @@ export default function PantallaLogin() {
       return;
     }
 
-    const res = await restablecerPassword(identificadorRecuperar, codigoIngresado, codigoGenerado, nuevaPassword);
+    const res = await restablecerPassword(identificadorRecuperar, respuestaRecuperacion, nuevaPassword);
     if (!res.exito) {
       Alert.alert('Error', res.error || 'No se pudo actualizar la contraseña');
       return;
@@ -191,16 +215,16 @@ export default function PantallaLogin() {
     setIdentificadorLogin(identificadorRecuperar);
     setPasswordLogin('');
     setIdentificadorRecuperar('');
-    setCodigoGenerado('');
-    setCodigoIngresado('');
+    setPreguntaRecuperacion('');
+    setRespuestaRecuperacion('');
     setNuevaPassword('');
     setConfirmarNuevaPassword('');
   };
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={{ flex: 1 }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      style={{ flex: 1, backgroundColor: paleta.fondo }}
     >
       <ScrollView
         contentContainerStyle={[
@@ -208,6 +232,8 @@ export default function PantallaLogin() {
           { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 },
         ]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
       >
         {/* Cabecera con Logo */}
@@ -266,6 +292,9 @@ export default function PantallaLogin() {
             >
               <Text style={styles.textoOlvide}>¿Olvidaste tu contraseña?</Text>
             </TouchableOpacity>
+            <TouchableOpacity onPress={() => { setIdentificadorRecuperar(''); setCorreoEncontrado(''); setModo('recuperar_correo'); }} style={styles.olvideBoton}>
+              <Text style={styles.textoOlvide}>¿Olvidaste tu correo electrónico?</Text>
+            </TouchableOpacity>
 
             <TouchableOpacity style={styles.botonPrincipal} onPress={manejarEntrar}>
               <Text style={styles.textoBotonPrincipal}>Entrar a mi agenda</Text>
@@ -289,50 +318,58 @@ export default function PantallaLogin() {
 
             <Text style={styles.etiquetaCampo}>Nombre y Apellidos *</Text>
             <View style={styles.cajaInput}>
-              <Ionicons name="person-circle-outline" size={20} color="#6b7280" style={styles.iconoInput} />
+              <Ionicons name="person-circle-outline" size={20} color={paleta.textoSecundario} style={styles.iconoInput} />
               <TextInput
                 style={styles.input}
                 placeholder="Dra. María Sánchez"
-                placeholderTextColor="#9ca3af"
+                placeholderTextColor={paleta.textoSecundario}
                 value={nombreRegistro}
                 onChangeText={setNombreRegistro}
+                maxLength={60}
               />
             </View>
 
             <Text style={styles.etiquetaCampo}>Nombre de usuario *</Text>
             <View style={styles.cajaInput}>
-              <Ionicons name="at-outline" size={20} color="#6b7280" style={styles.iconoInput} />
+              <Ionicons name="at-outline" size={20} color={paleta.textoSecundario} style={styles.iconoInput} />
               <TextInput
                 style={styles.input}
                 placeholder="maria.psico"
-                placeholderTextColor="#9ca3af"
+                placeholderTextColor={paleta.textoSecundario}
                 value={usuarioRegistro}
-                onChangeText={setUsuarioRegistro}
+                onChangeText={manejarCambioUsuario}
                 autoCapitalize="none"
+                maxLength={30}
               />
             </View>
 
             <Text style={styles.etiquetaCampo}>Correo electrónico *</Text>
             <View style={styles.cajaInput}>
-              <Ionicons name="mail-outline" size={20} color="#6b7280" style={styles.iconoInput} />
+              <Ionicons name="mail-outline" size={20} color={paleta.textoSecundario} style={styles.iconoInput} />
               <TextInput
                 style={styles.input}
-                placeholder="maria@correo.com"
-                placeholderTextColor="#9ca3af"
+                placeholder="maria@gmail.com"
+                placeholderTextColor={paleta.textoSecundario}
                 value={correoRegistro}
                 onChangeText={setCorreoRegistro}
                 keyboardType="email-address"
                 autoCapitalize="none"
+                maxLength={80}
               />
             </View>
 
-            <Text style={styles.etiquetaCampo}>Teléfono (10 dígitos) *</Text>
+            <View style={styles.filaEtiqueta}>
+              <Text style={styles.etiquetaCampo}>Teléfono (10 dígitos) *</Text>
+              <Text style={styles.contadorDigitos}>
+                {telefonoRegistro.replace(/\D/g, '').length}/10
+              </Text>
+            </View>
             <View style={styles.cajaInput}>
-              <Ionicons name="call-outline" size={20} color="#6b7280" style={styles.iconoInput} />
+              <Ionicons name="call-outline" size={20} color={paleta.textoSecundario} style={styles.iconoInput} />
               <TextInput
                 style={styles.input}
                 placeholder="614 555 0101"
-                placeholderTextColor="#9ca3af"
+                placeholderTextColor={paleta.textoSecundario}
                 value={telefonoRegistro}
                 onChangeText={manejarCambioTelefono}
                 keyboardType="phone-pad"
@@ -342,6 +379,11 @@ export default function PantallaLogin() {
 
             <Text style={styles.etiquetaCampo}>Especialidad</Text>
             <SelectorEspecialidad value={especialidadRegistro} onChange={setEspecialidadRegistro} paleta={paleta} />
+
+            <Text style={styles.etiquetaCampo}>Pregunta de seguridad *</Text>
+            <TextInput style={styles.inputSuelto} value={preguntaRegistro} onChangeText={setPreguntaRegistro} placeholder="Ej. ¿Cuál era el nombre de mi primera escuela?" placeholderTextColor={paleta.textoSecundario} maxLength={100} />
+            <Text style={styles.etiquetaCampo}>Respuesta de seguridad *</Text>
+            <TextInput style={styles.inputSuelto} value={respuestaRegistro} onChangeText={setRespuestaRegistro} placeholder="Escribe una respuesta que recuerdes" placeholderTextColor={paleta.textoSecundario} maxLength={80} autoCapitalize="none" />
 
             <Text style={styles.etiquetaCampo}>Contraseña segura *</Text>
             <View style={styles.cajaInput}>
@@ -385,8 +427,11 @@ export default function PantallaLogin() {
                 placeholderTextColor={paleta.textoSecundario}
                 value={confirmarPassRegistro}
                 onChangeText={setConfirmarPassRegistro}
-                secureTextEntry
+                secureTextEntry={!mostrarConfirmarPassRegistro}
               />
+              <TouchableOpacity onPress={() => setMostrarConfirmarPassRegistro(mostrar => !mostrar)} style={styles.botonOjo} accessibilityRole="button" accessibilityLabel={mostrarConfirmarPassRegistro ? 'Ocultar contraseña de confirmación' : 'Mostrar contraseña de confirmación'}>
+                <Ionicons name={mostrarConfirmarPassRegistro ? 'eye-off-outline' : 'eye-outline'} size={20} color={paleta.textoSecundario} />
+              </TouchableOpacity>
             </View>
 
             <TouchableOpacity style={styles.botonPrincipal} onPress={manejarCrearCuenta}>
@@ -409,7 +454,7 @@ export default function PantallaLogin() {
           <View style={styles.tarjetaFormulario}>
             <Text style={styles.tituloForm}>Recuperar Contraseña</Text>
             <Text style={styles.descripcionModo}>
-              Ingresa el correo, usuario o teléfono vinculado a tu cuenta para generar tu código de restablecimiento.
+              Ingresa el correo, usuario o teléfono vinculado a tu cuenta para continuar con la pregunta de seguridad.
             </Text>
 
             <Text style={styles.etiquetaCampo}>Correo, usuario o teléfono</Text>
@@ -426,7 +471,7 @@ export default function PantallaLogin() {
             </View>
 
             <TouchableOpacity style={styles.botonPrincipal} onPress={manejarSolicitarCodigo}>
-              <Text style={styles.textoBotonPrincipal}>Obtener código</Text>
+              <Text style={styles.textoBotonPrincipal}>Ver pregunta</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -438,6 +483,21 @@ export default function PantallaLogin() {
           </View>
         )}
 
+        {modo === 'recuperar_correo' && (
+          <View style={styles.tarjetaFormulario}>
+            <Text style={styles.tituloForm}>Recuperar correo</Text>
+            <Text style={styles.descripcionModo}>Ingresa tu usuario o teléfono registrado. Por privacidad mostraremos el correo parcialmente oculto.</Text>
+            <Text style={styles.etiquetaCampo}>Usuario o teléfono *</Text>
+            <View style={styles.cajaInput}>
+              <Ionicons name="person-outline" size={20} color={paleta.textoSecundario} style={styles.iconoInput} />
+              <TextInput style={styles.input} value={identificadorRecuperar} onChangeText={setIdentificadorRecuperar} placeholder="Usuario o teléfono" placeholderTextColor={paleta.textoSecundario} autoCapitalize="none" />
+            </View>
+            {correoEncontrado ? <Text style={styles.descripcionModo}>El correo de tu cuenta es: <Text style={{ color: paleta.texto, fontWeight: '700' }}>{correoEncontrado}</Text></Text> : null}
+            <TouchableOpacity style={styles.botonPrincipal} onPress={() => { void manejarOlvidoCorreo(); }}><Text style={styles.textoBotonPrincipal}>Buscar mi correo</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.botonSecundarioTexto} onPress={() => setModo('login')}><Text style={styles.textoBotonSecundario}>Volver al inicio de sesión</Text></TouchableOpacity>
+          </View>
+        )}
+
         {/* ============================================================== */}
         {/* MODO 4: RECUPERAR CONTRASEÑA (Paso 2: Verificar y Cambiar) */}
         {/* ============================================================== */}
@@ -445,26 +505,20 @@ export default function PantallaLogin() {
           <View style={styles.tarjetaFormulario}>
             <Text style={styles.tituloForm}>Nueva Contraseña</Text>
             <Text style={styles.descripcionModo}>
-              Hemos generado tu código para la cuenta registrada con correo{' '}
-              <Text style={{ fontWeight: 'bold', color: '#111827' }}>{correoDestinoSimulado}</Text>.
+              Responde la pregunta que configuraste al crear la cuenta.
             </Text>
 
-            <View style={styles.bannerCodigo}>
-              <Text style={styles.etiquetaCodigoDemo}>Tu código de verificación:</Text>
-              <Text style={styles.valorCodigoDemo}>{codigoGenerado}</Text>
-            </View>
-
-            <Text style={styles.etiquetaCampo}>Código de 6 dígitos</Text>
+            <Text style={styles.etiquetaPregunta}>{preguntaRecuperacion}</Text>
+            <Text style={styles.etiquetaCampo}>Respuesta de seguridad</Text>
             <View style={styles.cajaInput}>
-              <Ionicons name="key-outline" size={20} color="#6b7280" style={styles.iconoInput} />
+              <Ionicons name="key-outline" size={20} color={paleta.textoSecundario} style={styles.iconoInput} />
               <TextInput
                 style={styles.input}
-                placeholder="123456"
-                placeholderTextColor="#9ca3af"
-                value={codigoIngresado}
-                onChangeText={setCodigoIngresado}
-                keyboardType="numeric"
-                maxLength={6}
+                placeholder="Tu respuesta"
+                placeholderTextColor={paleta.textoSecundario}
+                value={respuestaRecuperacion}
+                onChangeText={setRespuestaRecuperacion}
+                autoCapitalize="none"
               />
             </View>
 
@@ -570,6 +624,18 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     marginTop: 10,
     marginBottom: 6,
   },
+  filaEtiqueta: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  contadorDigitos: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: paleta.textoSecundario,
+    marginTop: 10,
+    marginBottom: 6,
+  },
   cajaInput: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -588,6 +654,8 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     fontSize: 15,
     color: paleta.texto,
   },
+  inputSuelto: { minHeight: 48, paddingHorizontal: 12, marginBottom: 14, backgroundColor: paleta.inputFondo, borderWidth: 1, borderColor: paleta.inputBorde, borderRadius: 14, color: paleta.texto },
+  etiquetaPregunta: { color: paleta.texto, fontSize: 15, fontWeight: '700', padding: 12, marginVertical: 8, borderRadius: 12, backgroundColor: paleta.suave },
   botonOjo: {
     padding: 4,
   },
@@ -625,7 +693,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     elevation: 3,
   },
   textoBotonPrincipal: {
-    color: '#FFFFFF',
+    color: colorTextoContraste(paleta.primaria),
     fontSize: 16,
     fontWeight: '700',
   },

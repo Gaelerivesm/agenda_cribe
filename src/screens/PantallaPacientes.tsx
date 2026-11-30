@@ -27,6 +27,7 @@ export default function PantallaPacientes() {
   const [busqueda, setBusqueda] = useState('');
   const [modalVisible, setModalVisible] = useState(false);
   const [modalCitaVisible, setModalCitaVisible] = useState(false);
+  const [mostrarArchivados, setMostrarArchivados] = useState(false);
 
   const proximaCitaPorPaciente = useMemo(() => {
     const ahora = marcaAhora();
@@ -35,7 +36,7 @@ export default function PantallaPacientes() {
       .filter(c => marcaTiempo(c.fecha, c.hora) >= ahora)
       .sort((a, b) => marcaTiempo(a.fecha, a.hora).localeCompare(marcaTiempo(b.fecha, b.hora)))
       .forEach(c => {
-        const clave = normalizarNombre(c.paciente);
+        const clave = c.pacienteId ?? normalizarNombre(c.paciente);
         if (!mapa[clave]) mapa[clave] = c;
       });
     return mapa;
@@ -44,12 +45,13 @@ export default function PantallaPacientes() {
   const lista = useMemo(() => {
     const termino = normalizarNombre(busqueda);
     return pacientes
+      .filter(p => Boolean(p.archivado) === mostrarArchivados)
       .filter(p => normalizarNombre(p.nombre).includes(termino))
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-  }, [pacientes, busqueda]);
+  }, [pacientes, busqueda, mostrarArchivados]);
 
   const renderPaciente = ({ item }: { item: Paciente }) => {
-    const proxima = proximaCitaPorPaciente[normalizarNombre(item.nombre)];
+    const proxima = proximaCitaPorPaciente[item.id] ?? proximaCitaPorPaciente[normalizarNombre(item.nombre)];
     return (
       <TouchableOpacity
         style={styles.tarjeta}
@@ -73,7 +75,16 @@ export default function PantallaPacientes() {
     <View style={[styles.contenedor, { paddingTop: insets.top + 10 }]}>
       <View style={styles.encabezado}>
         <Text style={styles.titulo}>Pacientes</Text>
-        <Text style={styles.contador}>{pacientes.length} en total</Text>
+        <Text style={styles.contador}>{busqueda.trim() ? `${lista.length} resultados` : `${pacientes.filter(p => Boolean(p.archivado) === mostrarArchivados).length} ${mostrarArchivados ? 'archivados' : 'en total'}`}</Text>
+      </View>
+
+      <View style={styles.filtroArchivados}>
+        <TouchableOpacity style={[styles.botonFiltro, !mostrarArchivados && styles.botonFiltroActivo]} onPress={() => setMostrarArchivados(false)} accessibilityRole="button" accessibilityState={{ selected: !mostrarArchivados }}>
+          <Text style={[styles.textoFiltro, !mostrarArchivados && styles.textoFiltroActivo]}>Activos</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[styles.botonFiltro, mostrarArchivados && styles.botonFiltroActivo]} onPress={() => setMostrarArchivados(true)} accessibilityRole="button" accessibilityState={{ selected: mostrarArchivados }}>
+          <Text style={[styles.textoFiltro, mostrarArchivados && styles.textoFiltroActivo]}>Archivados</Text>
+        </TouchableOpacity>
       </View>
 
       <KeyboardAvoidingView style={styles.areaLista} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
@@ -103,13 +114,13 @@ export default function PantallaPacientes() {
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
             <Text style={styles.vacio}>
-              {busqueda.length > 0 ? 'No se encontraron pacientes.' : 'Aún no tienes pacientes registrados.'}
+              {busqueda.length > 0 ? 'No se encontraron pacientes.' : mostrarArchivados ? 'No hay pacientes archivados.' : 'Aún no tienes pacientes registrados.'}
             </Text>
           }
         />
       </KeyboardAvoidingView>
 
-      <BotonAccionesRapidas paleta={paleta} style={styles.botonFlotante} onPress={() => setModalVisible(true)} onAgregarCita={() => setModalCitaVisible(true)} onAgregarPaciente={() => setModalVisible(true)} />
+      <BotonAccionesRapidas paleta={paleta} intensidadHaptica={usuarioActual?.intensidadHaptica ?? 'baja'} style={styles.botonFlotante} onPress={() => setModalVisible(true)} onAgregarCita={() => setModalCitaVisible(true)} onAgregarPaciente={() => setModalVisible(true)} />
 
       <FormularioPaciente
         visible={modalVisible}
@@ -136,6 +147,11 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   },
   titulo: { fontSize: 26, fontWeight: 'bold', color: paleta.texto },
   contador: { fontSize: 13, color: paleta.textoSecundario, fontWeight: '500' },
+  filtroArchivados: { flexDirection: 'row', backgroundColor: paleta.inputFondo, borderRadius: 14, padding: 3, marginHorizontal: 20, marginBottom: 12 },
+  botonFiltro: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 42, borderRadius: 11 },
+  botonFiltroActivo: { backgroundColor: paleta.tarjeta, elevation: 2 },
+  textoFiltro: { color: paleta.textoSecundario, fontSize: 13, fontWeight: '600' },
+  textoFiltroActivo: { color: paleta.primaria, fontWeight: '700' },
   buscador: {
     flexDirection: 'row',
     alignItems: 'center',

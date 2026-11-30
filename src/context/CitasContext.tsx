@@ -1,10 +1,14 @@
-import React, { createContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
+import React, { createContext, useState, useEffect, useCallback, useMemo, ReactNode, useContext, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Alert } from 'react-native';
 import { useAuth } from './AuthContext';
+import { PacientesContext } from './PacientesContext';
 
 export interface Cita {
   id: string;
   paciente: string;
+  pacienteId?: string;
+  pacienteRevisar?: boolean;
   fecha: string;
   hora: string;
   tipo: string;
@@ -34,30 +38,40 @@ export const formatearFecha = (fecha: Date) => {
   return `${anio}-${mes}-${dia}`;
 };
 
+const normalizarNombrePaciente = (nombre: string) => nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es');
+
 export const CitasContext = createContext<CitasContextType | undefined>(undefined);
 
 export const CitasProvider = ({ children }: { children: ReactNode }) => {
   const { usuarioActual, cargandoAuth } = useAuth();
+  const pacientesContext = useContext(PacientesContext);
   const usuarioId = usuarioActual?.id ?? null;
   const [citas, setCitas] = useState<Cita[]>([]);
   const [cargando, setCargando] = useState(true);
   const [usuarioDatosId, setUsuarioDatosId] = useState<string | null>(null);
+  const cargaToken = useRef(0);
+  const usuarioAlertaMigracion = useRef<string | null>(null);
 
   const cargarCitas = useCallback(async (id: string) => {
+    const token = ++cargaToken.current;
     setCargando(true);
     const claveUsuario = `${CLAVE_ALMACENAMIENTO}:${id}`;
     try {
       const guardado = await AsyncStorage.getItem(claveUsuario);
+      if (token !== cargaToken.current) return;
       if (guardado) {
-        setCitas(JSON.parse(guardado));
+        setCitas(JSON.parse(guardado) as Cita[]);
       } else {
         const [duenoAntiguo, antiguo] = await Promise.all([
           AsyncStorage.getItem(CLAVE_DUENO_ANTIGUO),
           AsyncStorage.getItem(CLAVE_ANTIGUA),
         ]);
+        if (token !== cargaToken.current) return;
         if (!duenoAntiguo && antiguo) {
           await AsyncStorage.setItem(claveUsuario, antiguo);
+          if (token !== cargaToken.current) return;
           await AsyncStorage.setItem(CLAVE_DUENO_ANTIGUO, id);
+          if (token !== cargaToken.current) return;
           setCitas(JSON.parse(antiguo));
         } else {
           setCitas([]);
@@ -66,9 +80,9 @@ export const CitasProvider = ({ children }: { children: ReactNode }) => {
       setUsuarioDatosId(id);
     } catch (error) {
       console.log('Error al cargar citas', error);
-      setCitas([]);
+      if (token === cargaToken.current) setCitas([]);
     } finally {
-      setCargando(false);
+      if (token === cargaToken.current) setCargando(false);
     }
   }, []);
 
@@ -82,6 +96,7 @@ export const CitasProvider = ({ children }: { children: ReactNode }) => {
     if (cargandoAuth) return;
     const sincronizar = async () => {
       if (!usuarioId) {
+        cargaToken.current += 1;
         await Promise.resolve();
         if (!activo) return;
         setCitas([]);
@@ -89,13 +104,43 @@ export const CitasProvider = ({ children }: { children: ReactNode }) => {
         setCargando(false);
         return;
       }
+      setCitas([]);
+      setUsuarioDatosId(null);
       await cargarCitas(usuarioId);
     };
     void sincronizar();
     return () => {
       activo = false;
+      cargaToken.current += 1;
     };
   }, [cargandoAuth, usuarioId, cargarCitas]);
+
+  useEffect(() => {
+    if (!pacientesContext || pacientesContext.cargando || !usuarioId || usuarioDatosId !== usuarioId) return;
+    const citasAmbiguas = citas.filter(cita => !cita.pacienteId && pacientesContext.pacientes.filter(p => normalizarNombrePaciente(p.nombre) === normalizarNombrePaciente(cita.paciente)).length > 1);
+    if (citasAmbiguas.length > 0 && usuarioAlertaMigracion.current !== usuarioId) {
+      usuarioAlertaMigracion.current = usuarioId;
+      Alert.alert('Citas por revisar', `${citasAmbiguas.length} cita${citasAmbiguas.length === 1 ? '' : 's'} coincide${citasAmbiguas.length === 1 ? '' : 'n'} con pacientes que comparten nombre. Edita cada cita y selecciona la ficha correcta para vincularla.`);
+    }
+    const temporizador = setTimeout(() => setCitas(actuales => {
+      let cambio = false;
+      const migradas = actuales.map(cita => {
+        if (cita.pacienteId) return cita;
+        const coincidencias = pacientesContext.pacientes.filter(p => normalizarNombrePaciente(p.nombre) === normalizarNombrePaciente(cita.paciente));
+        if (coincidencias.length === 1) {
+          cambio = true;
+          return { ...cita, pacienteId: coincidencias[0].id };
+        }
+        if (coincidencias.length > 1 && !cita.pacienteRevisar) {
+          cambio = true;
+          return { ...cita, pacienteRevisar: true };
+        }
+        return cita;
+      });
+      return cambio ? migradas : actuales;
+    }), 0);
+    return () => clearTimeout(temporizador);
+  }, [citas, pacientesContext, usuarioId, usuarioDatosId]);
 
   useEffect(() => {
     if (cargando || !usuarioId || usuarioDatosId !== usuarioId) return;
@@ -117,10 +162,14 @@ export const CitasProvider = ({ children }: { children: ReactNode }) => {
     setCitas(prev => prev.filter(c => c.id !== id));
   }, []);
 
-  const valor = useMemo(
-    () => ({ citas, cargando, recargar, agregarCita, editarCita, eliminarCita }),
-    [citas, cargando, recargar, agregarCita, editarCita, eliminarCita]
-  );
+  const valor = useMemo(() => ({
+    citas: usuarioId && usuarioDatosId === usuarioId ? citas : [],
+    cargando: cargando || Boolean(usuarioId && usuarioDatosId !== usuarioId),
+    recargar,
+    agregarCita,
+    editarCita,
+    eliminarCita,
+  }), [citas, cargando, usuarioId, usuarioDatosId, recargar, agregarCita, editarCita, eliminarCita]);
 
   return <CitasContext.Provider value={valor}>{children}</CitasContext.Provider>;
 };

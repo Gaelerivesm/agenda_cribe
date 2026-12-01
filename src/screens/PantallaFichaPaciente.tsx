@@ -13,6 +13,8 @@ import { useAuth } from '../context/AuthContext';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { usePreventScreenCapture } from 'expo-screen-capture';
 import * as Clipboard from 'expo-clipboard';
+import MinijuegoTetris from '../components/MinijuegoTetris';
+import { ID_PACIENTE_EASTER_EGG } from '../utils/easterEggs';
 
 export default function PantallaFichaPaciente() {
   usePreventScreenCapture();
@@ -44,6 +46,10 @@ export default function PantallaFichaPaciente() {
       historial: suyas.filter(c => marcaTiempo(c.fecha, c.hora) < ahora).reverse().slice(0, 10),
     };
   }, [citas, paciente]);
+
+  if (route.pacienteId === ID_PACIENTE_EASTER_EGG) {
+    return <MinijuegoTetris paleta={paleta} onSalir={() => router.back()} />;
+  }
 
   if (!paciente) {
     return (

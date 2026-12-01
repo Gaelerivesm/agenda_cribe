@@ -12,6 +12,15 @@ import BotonAccionesRapidas from '../components/BotonAccionesRapidas';
 import { normalizarNombre, iniciales, marcaAhora, marcaTiempo, etiquetaRelativa } from '../utils/utilidades';
 import { useAuth } from '../context/AuthContext';
 import { obtenerPaleta } from '../theme/tema';
+import { ID_PACIENTE_EASTER_EGG } from '../utils/easterEggs';
+
+const PACIENTE_EASTER_EGG: Paciente = {
+  id: ID_PACIENTE_EASTER_EGG,
+  nombre: 'Tetris',
+  fechaNacimiento: '',
+  telefono: '',
+  correo: '',
+};
 
 export default function PantallaPacientes() {
   const insets = useSafeAreaInsets();
@@ -44,9 +53,13 @@ export default function PantallaPacientes() {
 
   const lista = useMemo(() => {
     const termino = normalizarNombre(busqueda);
-    return pacientes
+    const encontrados = pacientes
       .filter(p => normalizarNombre(p.nombre).includes(termino))
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    if (termino === 'tetris' && !pacientes.some(p => normalizarNombre(p.nombre) === 'tetris')) {
+      encontrados.push(PACIENTE_EASTER_EGG);
+    }
+    return encontrados;
   }, [pacientes, busqueda]);
 
   const renderPaciente = ({ item }: { item: Paciente }) => {

@@ -1,6 +1,6 @@
 import React, { useContext, useEffect } from 'react';
 import { Stack, useSegments } from 'expo-router';
-import { ActivityIndicator, AppState, Platform, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as ScreenCapture from 'expo-screen-capture';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -17,6 +17,7 @@ function Rutas() {
   const segmentos = useSegments();
   const tema = obtenerPaleta(usuarioActual?.paleta, usuarioActual?.modoOscuro);
   const rutaSensible = segmentos[0] === 'paciente' || segmentos[0] === 'notas';
+  const errorCarga = pacientes?.errorCarga ?? citas?.errorCarga;
 
   useEffect(() => {
     if (cargandoAuth) return;
@@ -73,6 +74,26 @@ function Rutas() {
     );
   }
 
+  if (estaAutenticado && errorCarga) {
+    return (
+      <View style={[styles.carga, { backgroundColor: tema.fondo, paddingHorizontal: 28 }]}>
+        <StatusBar style={tema.esOscuro ? 'light' : 'dark'} />
+        <Text style={[styles.textoCarga, { color: tema.texto, textAlign: 'center' }]}>No se pudo sincronizar tu agenda</Text>
+        <Text style={[styles.textoCarga, { color: tema.textoSecundario, textAlign: 'center' }]}>{errorCarga}</Text>
+        <TouchableOpacity
+          style={[styles.botonReintentar, { backgroundColor: tema.primaria }]}
+          onPress={() => {
+            void Promise.all([pacientes?.recargar(), citas?.recargar()]).catch(error => {
+              console.error('Falló el reintento de sincronización', error);
+            });
+          }}
+        >
+          <Text style={styles.textoBoton}>Reintentar</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
   return (
     <>
       <StatusBar style={tema.esOscuro ? 'light' : 'dark'} />
@@ -106,6 +127,8 @@ function Rutas() {
 const styles = StyleSheet.create({
   carga: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   textoCarga: { marginTop: 14, fontSize: 15 },
+  botonReintentar: { marginTop: 20, minHeight: 46, paddingHorizontal: 24, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  textoBoton: { color: '#ffffff', fontWeight: '700' },
 });
 
 export default function RootLayout() {

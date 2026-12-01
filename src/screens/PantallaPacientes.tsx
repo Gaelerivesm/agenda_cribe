@@ -1,6 +1,6 @@
 import TouchableHaptico from '../components/TouchableHaptico';
 import React, { useContext, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TextInput, FlatList, KeyboardAvoidingView, Platform } from 'react-native';
+import { Alert, View, Text, StyleSheet, TextInput, FlatList, KeyboardAvoidingView, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -129,8 +129,9 @@ export default function PantallaPacientes() {
         visible={modalVisible}
         onCerrar={() => setModalVisible(false)}
         onGuardar={datos => {
-          agregarPaciente(datos);
-          setModalVisible(false);
+          void agregarPaciente(datos).then(() => setModalVisible(false)).catch(error =>
+            Alert.alert('No se guardó el paciente', error instanceof Error ? error.message : 'Inténtalo de nuevo.')
+          );
         }}
       />
       <AgendarCitaModal visible={modalCitaVisible} fechaInicial={formatearFecha(new Date())} onCerrar={() => setModalCitaVisible(false)} />

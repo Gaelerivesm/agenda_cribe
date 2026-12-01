@@ -26,7 +26,7 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
   const [nuevoNombre, setNuevoNombre] = useState(usuarioActual?.nombre || '');
   const [nuevaEspecialidad, setNuevaEspecialidad] = useState(usuarioActual?.especialidad || '');
   const [nuevoCorreo, setNuevoCorreo] = useState(usuarioActual?.correo || '');
-  const [nuevoTelefono, setNuevoTelefono] = useState(formatearTelefono10(usuarioActual?.telefono || ''));
+  const [nuevoTelefono, setNuevoTelefono] = useState((usuarioActual?.telefono || '').replace(/\D/g, '').slice(0, 10));
 
   const manejarCierreSesion = () => {
     Alert.alert(
@@ -41,8 +41,9 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
             if (onCerrarSesion) {
               onCerrarSesion();
             } else {
-              cerrarSesion();
-              router.replace('/login');
+              void cerrarSesion().then(() => router.replace('/login')).catch(error => {
+                Alert.alert('No se pudo cerrar sesión', error instanceof Error ? error.message : 'Comprueba tu conexión e inténtalo de nuevo.');
+              });
             }
           },
         },
@@ -68,7 +69,10 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
     void actualizarPerfil(nuevoNombre, nuevaEspecialidad, nuevoCorreo, telefono).then(guardado => {
       if (!guardado) { Alert.alert('No se guardó', 'No se pudieron guardar los cambios. Inténtalo de nuevo.'); return; }
       setModalEditarVisible(false);
-      Alert.alert('Éxito', 'Información de perfil actualizada correctamente.');
+      const cambioCorreo = nuevoCorreo.trim().toLocaleLowerCase('es') !== usuarioActual?.correo.toLocaleLowerCase();
+      Alert.alert('Éxito', cambioCorreo
+        ? 'Información actualizada. Si cambiaste el correo, confirma el enlace enviado a la nueva dirección.'
+        : 'Información de perfil actualizada correctamente.');
     });
   };
 
@@ -138,6 +142,7 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
           <Text style={styles.nombreDoctor}>{usuarioActual?.nombre || 'Profesional de la salud'}</Text>
           <Text style={styles.especialidadDoctor}>{usuarioActual?.especialidad || 'Especialidad no registrada'}</Text>
           {usuarioActual?.correo ? <Text style={styles.correoDoctor}>{usuarioActual.correo}</Text> : null}
+          {usuarioActual?.telefono ? <Text style={styles.correoDoctor}>{formatearTelefono10(usuarioActual.telefono)}</Text> : null}
         </View>
 
         {/* Selector de aspecto */}
@@ -189,7 +194,7 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
               setNuevoNombre(usuarioActual?.nombre || '');
               setNuevaEspecialidad(usuarioActual?.especialidad || '');
               setNuevoCorreo(usuarioActual?.correo || '');
-              setNuevoTelefono(formatearTelefono10(usuarioActual?.telefono || ''));
+              setNuevoTelefono((usuarioActual?.telefono || '').replace(/\D/g, '').slice(0, 10));
               setModalEditarVisible(true);
             }}
           >
@@ -210,27 +215,6 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
             </View>
             <Ionicons name="chevron-forward" size={18} color={paleta.textoSecundario} />
           </TouchableHaptico>
-
-          <View style={styles.opcionItem}>
-            <View style={styles.filaOpcion}>
-              <Ionicons name="phone-portrait-outline" size={20} color={paleta.textoSecundario} style={styles.iconoOpcion} />
-              <View>
-                <Text style={styles.textoOpcion}>Retroalimentación háptica</Text>
-                <View style={styles.opcionesHapticas}>
-                  {([['baja', 'Baja'], ['media', 'Media'], ['alta', 'Alta'], ['desactivada', 'No']] as const).map(([valor, etiqueta]) => (
-                    <TouchableHaptico
-                      key={valor}
-                      style={[styles.botonHaptico, (usuarioActual?.intensidadHaptica ?? 'baja') === valor && styles.botonHapticoActivo]}
-                      intensidadHaptica={valor}
-                      onPress={() => { void actualizarIntensidadHaptica(valor).then(ok => { if (!ok) Alert.alert('No se guardó', 'No se pudo guardar la intensidad háptica.'); }); }}
-                    >
-                      <Text style={[styles.textoHaptico, (usuarioActual?.intensidadHaptica ?? 'baja') === valor && styles.textoHapticoActivo]}>{etiqueta}</Text>
-                    </TouchableHaptico>
-                  ))}
-                </View>
-              </View>
-            </View>
-          </View>
 
           <TouchableHaptico
             style={styles.opcionItem}
@@ -255,6 +239,37 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
             </View>
             <Ionicons name="chevron-forward" size={18} color={paleta.textoSecundario} />
           </TouchableHaptico>
+        </View>
+
+        <View style={styles.seccionHaptica}>
+          <Text style={styles.etiquetaSeccion}>RETROALIMENTACIÓN HÁPTICA</Text>
+          <View style={styles.tarjetaHaptica}>
+            <View style={styles.encabezadoHaptica}>
+              <Ionicons name="phone-portrait-outline" size={20} color={paleta.primaria} />
+              <View style={styles.infoHaptica}>
+                <Text style={styles.textoOpcion}>Intensidad de vibración</Text>
+                <Text style={styles.descripcionHaptica}>El teléfono vibra al seleccionar cada nivel.</Text>
+              </View>
+            </View>
+            <View style={styles.opcionesHapticas}>
+              {([['baja', 'Baja'], ['media', 'Media'], ['alta', 'Alta'], ['desactivada', 'No']] as const).map(([valor, etiqueta]) => (
+                <TouchableHaptico
+                  key={valor}
+                  style={[styles.botonHaptico, (usuarioActual?.intensidadHaptica ?? 'baja') === valor && styles.botonHapticoActivo]}
+                  intensidadHaptica={valor}
+                  onPress={() => {
+                    void actualizarIntensidadHaptica(valor).then(ok => {
+                      if (!ok) Alert.alert('No se guardó', 'No se pudo guardar la intensidad háptica.');
+                    });
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: (usuarioActual?.intensidadHaptica ?? 'baja') === valor }}
+                >
+                  <Text style={[styles.textoHaptico, (usuarioActual?.intensidadHaptica ?? 'baja') === valor && styles.textoHapticoActivo]}>{etiqueta}</Text>
+                </TouchableHaptico>
+              ))}
+            </View>
+          </View>
         </View>
 
         {/* Botón de Cerrar Sesión */}
@@ -332,11 +347,11 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
                 <TextInput
                   style={styles.inputModal}
                   value={nuevoTelefono}
-                  onChangeText={valor => setNuevoTelefono(formatearTelefono10(valor))}
-                  placeholder="123-456-7890"
+                  onChangeText={valor => setNuevoTelefono(valor.replace(/\D/g, '').slice(0, 10))}
+                  placeholder="1234567890"
                   placeholderTextColor={paleta.textoSecundario}
                   keyboardType="phone-pad"
-                  maxLength={12}
+                  maxLength={10}
                 />
 
                 <View style={styles.filaModalBotones}>
@@ -438,7 +453,6 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   textoAparienciaActiva: { color: colorTextoContraste(paleta.primaria) },
   botonColorAspecto: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: paleta.inputBorde, marginTop: 16, paddingTop: 10 },
   textoColorAspecto: { flex: 1, color: paleta.texto, fontSize: 14, fontWeight: '600' },
-  subtituloHaptica: { color: paleta.textoSecundario, fontSize: 13, fontWeight: '700', marginTop: 16 },
   infoAspecto: { flexDirection: 'row', alignItems: 'center', flex: 1, gap: 12 },
   textosAspecto: { flex: 1 },
   nombreModo: { fontSize: 14, fontWeight: '700', color: paleta.texto },
@@ -470,7 +484,12 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   filaOpcion: { flexDirection: 'row', alignItems: 'center' },
   iconoOpcion: { marginRight: 14 },
   textoOpcion: { fontSize: 14, color: paleta.texto, fontWeight: '500' },
-  opcionesHapticas: { flexDirection: 'row', gap: 6, marginTop: 8, maxWidth: 280 },
+  seccionHaptica: { marginBottom: 20 },
+  tarjetaHaptica: { backgroundColor: paleta.tarjeta, borderRadius: 18, borderWidth: 1, borderColor: paleta.borde, padding: 16 },
+  encabezadoHaptica: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  infoHaptica: { flex: 1 },
+  descripcionHaptica: { color: paleta.textoSecundario, fontSize: 12, marginTop: 3 },
+  opcionesHapticas: { flexDirection: 'row', gap: 8, marginTop: 14, flexWrap: 'wrap' },
   botonHaptico: { alignItems: 'center', justifyContent: 'center', minWidth: 48, paddingHorizontal: 8, paddingVertical: 7, borderRadius: 9, backgroundColor: paleta.inputFondo, borderWidth: 1, borderColor: paleta.inputBorde },
   botonHapticoActivo: { backgroundColor: paleta.primaria, borderColor: paleta.primaria },
   textoHaptico: { color: paleta.textoSecundario, fontSize: 11, fontWeight: '600' },

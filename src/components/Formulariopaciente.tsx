@@ -7,7 +7,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Paciente, DatosPaciente } from '../context/PacientesContext';
-import { contienePalabraInapropiada, fechaLarga, formatearTelefono10, validarCorreo } from '../utils/utilidades';
+import { contienePalabraInapropiada, fechaLarga, validarCorreo } from '../utils/utilidades';
 import { useAuth } from '../context/AuthContext';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { OPCIONES_PRONOMBRES } from '../utils/catalogos';
@@ -40,14 +40,14 @@ function FormularioContenido({
   const [nombre, setNombre] = useState(paciente?.nombre ?? '');
   const [pronombres, setPronombres] = useState(paciente?.pronombres ?? '');
   const [fechaNacimiento, setFechaNacimiento] = useState(paciente?.fechaNacimiento ?? '');
-  const [telefono, setTelefono] = useState(formatearTelefono10(paciente?.telefono ?? ''));
+  const [telefono, setTelefono] = useState((paciente?.telefono ?? '').replace(/\D/g, '').slice(0, 10));
   const [correo, setCorreo] = useState(paciente?.correo ?? '');
   const [mostrarSelector, setMostrarSelector] = useState(false);
 
   const hayCambios = nombre !== (paciente?.nombre ?? '')
     || pronombres !== (paciente?.pronombres ?? '')
     || fechaNacimiento !== (paciente?.fechaNacimiento ?? '')
-    || telefono !== formatearTelefono10(paciente?.telefono ?? '')
+    || telefono !== (paciente?.telefono ?? '').replace(/\D/g, '').slice(0, 10)
     || correo !== (paciente?.correo ?? '');
 
   const guardar = useCallback(() => {
@@ -190,11 +190,11 @@ function FormularioContenido({
           <TextInput
             style={styles.input}
             value={telefono}
-            onChangeText={valor => setTelefono(formatearTelefono10(valor))}
-            placeholder="614 555 0101"
+            onChangeText={valor => setTelefono(valor.replace(/\D/g, '').slice(0, 10))}
+            placeholder="1234567890"
             placeholderTextColor={paleta.textoSecundario}
             keyboardType="phone-pad"
-            maxLength={12}
+            maxLength={10}
           />
 
           <Text style={styles.label}>Correo electrónico</Text>

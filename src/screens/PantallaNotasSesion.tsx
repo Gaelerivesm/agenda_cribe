@@ -36,13 +36,17 @@ function EditorNotasSesion({ cita, modoInicial, paleta, styles }: EditorProps) {
   const [editando, setEditando] = useState(modoInicial === 'editar');
   const [notas, setNotas] = useState(cita.notas);
 
-  const guardar = () => {
+  const guardar = async () => {
     const { id, ...resto } = cita;
     const notasLimpias = notas.trim();
-    setNotas(notasLimpias);
-    editarCita(id, { ...resto, notas: notasLimpias });
-    setEditando(false);
-    Alert.alert('Guardado', 'Las notas de la sesión se actualizaron.');
+    try {
+      await editarCita(id, { ...resto, notas: notasLimpias });
+      setNotas(notasLimpias);
+      setEditando(false);
+      Alert.alert('Guardado', 'Las notas de la sesión se actualizaron.');
+    } catch (error) {
+      Alert.alert('No se guardaron las notas', error instanceof Error ? error.message : 'Comprueba tu conexión e inténtalo de nuevo.');
+    }
   };
 
   const cancelar = () => {

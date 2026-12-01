@@ -1,6 +1,6 @@
 import TouchableHaptico from '../components/TouchableHaptico';
 import React, { useState, useRef, useContext, useMemo, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, Animated, PanResponder, Dimensions } from 'react-native';
+import { Alert, View, Text, StyleSheet, ScrollView, Animated, PanResponder, Dimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -513,7 +513,11 @@ export default function PantallaCalendario() {
           if (seleccionada) setFechaActiva(seleccionada);
         }}
       />
-      <FormularioPaciente visible={modalPacienteVisible} onCerrar={() => setModalPacienteVisible(false)} onGuardar={datos => { agregarPaciente(datos); setModalPacienteVisible(false); }} />
+      <FormularioPaciente visible={modalPacienteVisible} onCerrar={() => setModalPacienteVisible(false)} onGuardar={datos => {
+        void agregarPaciente(datos).then(() => setModalPacienteVisible(false)).catch(error =>
+          Alert.alert('No se guardó el paciente', error instanceof Error ? error.message : 'Inténtalo de nuevo.')
+        );
+      }} />
     </View>
   );
 }

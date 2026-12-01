@@ -62,4 +62,8 @@ Tres tablas de aplicacion (`profiles`, `patients`, `appointments`), una FK de pe
 
 ## Estado de validacion
 
-Las cinco migraciones se aplicaron y verificaron en el proyecto `nutddgeraazkyymsyijn`. La suite local pasó 86/86 pruebas pgTAP; Auth, metadata/duplicados y permisos efectivos de Storage se probaron con cuentas sinteticas. El stack local se levantó excluyendo PostgREST, cuya imagen CLI `v17.1` no existe en los registros. La app no se conectó a Supabase y sigue usando AsyncStorage.
+Las cinco migraciones se aplicaron y verificaron en el proyecto `nutddgeraazkyymsyijn`. La suite local pasó 86/86 pruebas pgTAP; Auth, metadata/duplicados y permisos efectivos de Storage se probaron con cuentas sinteticas. El stack local se levantó excluyendo PostgREST, cuya imagen CLI `v17.1` no existe en los registros.
+
+## Integracion de la app
+
+La app Expo usa Supabase Auth con correo/contraseña y sesion persistente, y sincroniza perfiles, pacientes, citas y notas con el esquema descrito en este documento. La importacion inicial de datos locales se hace una vez por correo y usuario Auth, con UUID de importacion estables e intentos repetibles; las copias locales de pacientes/citas se conservan hasta que el usuario decida eliminarlas. No se importan contrasenas locales ni respuestas de seguridad. AsyncStorage queda para sesion Auth, foto local de perfil y copia/plan de importacion. La foto no se sincroniza con el bucket privado en esta version.

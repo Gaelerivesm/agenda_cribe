@@ -5,7 +5,7 @@ import {
   Text, TextInput, View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Cita, CitasContext, formatearFecha } from '../context/CitasContext';
+import { Cita, CitasContext, DatosCita, formatearFecha } from '../context/CitasContext';
 import { PacientesContext, DatosPaciente, Paciente } from '../context/PacientesContext';
 import FormularioPaciente from './Formulariopaciente';
 import SelectorHora from './SelectorHora';
@@ -84,7 +84,7 @@ function AgendarCitaContenido({
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   }, [pacientes, busqueda, busquedaActiva]);
 
-  const guardar = useCallback(() => {
+  const guardar = useCallback(async () => {
     if (!paciente.trim()) {
       Alert.alert('Falta información', 'Selecciona o añade un paciente.');
       return;
@@ -97,7 +97,7 @@ function AgendarCitaContenido({
       Alert.alert('Hora inválida', 'Selecciona o escribe una hora válida.');
       return;
     }
-    const datos = {
+    const datos: DatosCita = {
       paciente: paciente.trim(), pacienteId: pacienteId || undefined, pacienteRevisar: false, fecha, hora,
       tipo: tipo.trim() || 'Terapia individual',
       notas: notas.trim(), estadoConfirmacion,
@@ -114,26 +114,39 @@ function AgendarCitaContenido({
       return nuevoInicio.getTime() < inicio.getTime() + 60 * 60_000
         && inicio.getTime() < nuevoInicio.getTime() + 60 * 60_000;
     });
-    const confirmarGuardado = () => {
-      if (cita) {
-        editarCita(cita.id, datos);
-      } else {
-        agregarCita(datos);
-        if (!pacientes.some(p => normalizarNombre(p.nombre) === normalizarNombre(datos.paciente))) {
-          agregarPaciente({ nombre: datos.paciente, pronombres: '', fechaNacimiento: '', telefono: '', correo: '' });
+    const confirmarGuardado = async () => {
+      try {
+        let datosFinales = datos;
+        if (!cita && !datos.pacienteId) {
+          const coincidencias = pacientes.filter(p => normalizarNombre(p.nombre) === normalizarNombre(datos.paciente));
+          if (coincidencias.length === 1) {
+            datosFinales = { ...datos, pacienteId: coincidencias[0].id };
+          } else if (coincidencias.length === 0) {
+            const nuevoPacienteId = await agregarPaciente({ nombre: datos.paciente, pronombres: '', fechaNacimiento: '', telefono: '', correo: '' });
+            datosFinales = { ...datos, pacienteId: nuevoPacienteId };
+          } else {
+            datosFinales = { ...datos, pacienteRevisar: true };
+          }
         }
+        if (cita) {
+          await editarCita(cita.id, datosFinales);
+        } else {
+          await agregarCita(datosFinales);
+        }
+        onGuardarCita?.(fecha);
+        onCerrar();
+      } catch (error) {
+        Alert.alert('No se guardó la cita', error instanceof Error ? error.message : 'Comprueba tu conexión e inténtalo de nuevo.');
       }
-      onGuardarCita?.(fecha);
-      onCerrar();
     };
     if (conflictos.length > 0) {
       Alert.alert('Horario ocupado', `Esta hora coincide con ${conflictos.map(item => `${item.paciente} (${item.hora})`).join(', ')}.`, [
         { text: 'Revisar horario', style: 'cancel' },
-        { text: 'Guardar de todos modos', onPress: confirmarGuardado },
+        { text: 'Guardar de todos modos', onPress: () => { void confirmarGuardado(); } },
       ]);
       return;
     }
-    confirmarGuardado();
+    void confirmarGuardado();
   }, [agregarCita, agregarPaciente, cita, citas, editarCita, estadoConfirmacion, fecha, hora, horaValida, notas, onCerrar, onGuardarCita, paciente, pacienteId, pacientes, tipo]);
 
   const hayCambios = fecha !== (cita?.fecha ?? fechaInicial)
@@ -157,18 +170,22 @@ function AgendarCitaContenido({
     if (!cita) return;
     Alert.alert('Eliminar cita', `¿Eliminar la cita de ${cita.paciente}?`, [
       { text: 'Cancelar', style: 'cancel' },
-      { text: 'Eliminar', style: 'destructive', onPress: () => { eliminarCita(cita.id); onCerrar(); } },
+      { text: 'Eliminar', style: 'destructive', onPress: () => { void eliminarCita(cita.id).then(onCerrar).catch(error => Alert.alert('No se pudo eliminar', error instanceof Error ? error.message : 'Inténtalo de nuevo.')); } },
     ]);
   };
 
-  const guardarPaciente = (datos: DatosPaciente) => {
-      const id = agregarPaciente(datos);
+  const guardarPaciente = async (datos: DatosPaciente) => {
+    try {
+    const id = await agregarPaciente(datos);
     setPaciente(datos.nombre);
-      setPacienteId(id);
+    setPacienteId(id);
     setBusqueda(datos.nombre);
     setListaPacientesVisible(false);
     setBusquedaActiva(false);
     setNuevoPacienteVisible(false);
+    } catch (error) {
+    Alert.alert('No se guardó el paciente', error instanceof Error ? error.message : 'Inténtalo de nuevo.');
+    }
   };
 
   const abrirSelectorPaciente = () => {

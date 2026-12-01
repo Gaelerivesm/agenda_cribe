@@ -1,6 +1,6 @@
 import React, { createContext, useState, useEffect, useCallback, useMemo, ReactNode, useRef } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from './AuthContext';
+import { supabase } from '../services/supabase';
 
 export interface Paciente {
   id: string;
@@ -16,22 +16,12 @@ export type DatosPaciente = Omit<Paciente, 'id'>;
 interface PacientesContextType {
   pacientes: Paciente[];
   cargando: boolean;
+  errorCarga: string | null;
   recargar: () => Promise<void>;
-  agregarPaciente: (datos: DatosPaciente) => string;
-  editarPaciente: (id: string, datos: DatosPaciente) => void;
-  eliminarPaciente: (id: string) => void;
+  agregarPaciente: (datos: DatosPaciente) => Promise<string>;
+  editarPaciente: (id: string, datos: DatosPaciente) => Promise<void>;
+  eliminarPaciente: (id: string) => Promise<void>;
 }
-
-const CLAVE_ALMACENAMIENTO = 'agenda_cribe_pacientes_v2';
-const CLAVE_ANTIGUA = 'agenda_cribe_pacientes_v1';
-const CLAVE_DUENO_ANTIGUO = 'agenda_cribe_pacientes_dueno_v1';
-
-const limpiarArchivados = (valor: unknown): Paciente[] =>
-  Array.isArray(valor)
-    ? (valor as (Paciente & { archivado?: boolean })[])
-      .filter(paciente => paciente.archivado !== true)
-      .map(({ archivado: _archivado, ...paciente }) => paciente)
-    : [];
 
 const parsearNacimiento = (fecha: string) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);
@@ -72,107 +62,105 @@ export const PacientesProvider = ({ children }: { children: ReactNode }) => {
   const usuarioId = usuarioActual?.id ?? null;
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [usuarioDatosId, setUsuarioDatosId] = useState<string | null>(null);
   const cargaToken = useRef(0);
 
   const cargarPacientes = useCallback(async (id: string) => {
     const token = ++cargaToken.current;
     setCargando(true);
-    const claveUsuario = `${CLAVE_ALMACENAMIENTO}:${id}`;
+    setErrorCarga(null);
     try {
-      const guardado = await AsyncStorage.getItem(claveUsuario);
+      const { data, error } = await supabase.from('patients')
+        .select('id,name,birth_date,phone,email,pronouns')
+        .eq('owner_id', id)
+        .order('name');
+      if (error) throw new Error(`No se pudieron cargar los pacientes: ${error.message}`);
       if (token !== cargaToken.current) return;
-      if (guardado) {
-        const pacientesGuardados = JSON.parse(guardado) as (Paciente & { archivado?: boolean })[];
-        const activos = pacientesGuardados
-          .filter(paciente => paciente.archivado !== true)
-          .map(({ archivado: _archivado, ...paciente }) => paciente);
-        setPacientes(activos);
-        await AsyncStorage.setItem(claveUsuario, JSON.stringify(activos));
-      } else {
-        const [duenoAntiguo, antiguo] = await Promise.all([
-          AsyncStorage.getItem(CLAVE_DUENO_ANTIGUO),
-          AsyncStorage.getItem(CLAVE_ANTIGUA),
-        ]);
-        if (token !== cargaToken.current) return;
-        if (!duenoAntiguo && antiguo) {
-          const pacientesMigrados = limpiarArchivados(JSON.parse(antiguo));
-          await AsyncStorage.setItem(claveUsuario, JSON.stringify(pacientesMigrados));
-          if (token !== cargaToken.current) return;
-          await AsyncStorage.setItem(CLAVE_DUENO_ANTIGUO, id);
-          if (token !== cargaToken.current) return;
-          setPacientes(pacientesMigrados);
-        } else {
-          setPacientes([]);
-        }
-      }
+      setPacientes((data ?? []).map(row => ({
+        id: row.id,
+        nombre: row.name,
+        fechaNacimiento: row.birth_date ?? '',
+        telefono: row.phone,
+        correo: row.email,
+        pronombres: row.pronouns,
+      })));
       setUsuarioDatosId(id);
     } catch (error) {
-      console.log('Error al cargar pacientes', error);
-      if (token === cargaToken.current) setPacientes([]);
+      const mensaje = error instanceof Error ? error.message : 'No se pudieron cargar los pacientes.';
+      setErrorCarga(mensaje);
+      throw error;
     } finally {
       if (token === cargaToken.current) setCargando(false);
     }
   }, []);
 
   const recargar = useCallback(async () => {
-    if (!usuarioId || cargandoAuth) return;
-    await cargarPacientes(usuarioId);
+    if (usuarioId && !cargandoAuth) await cargarPacientes(usuarioId);
   }, [usuarioId, cargandoAuth, cargarPacientes]);
 
   useEffect(() => {
-    let activo = true;
     if (cargandoAuth) return;
-    const sincronizar = async () => {
-      if (!usuarioId) {
-        cargaToken.current += 1;
-        await Promise.resolve();
-        if (!activo) return;
-        setPacientes([]);
-        setUsuarioDatosId(null);
-        setCargando(false);
-        return;
-      }
-      setPacientes([]);
-      setUsuarioDatosId(null);
-      await cargarPacientes(usuarioId);
-    };
-    void sincronizar();
+    let activo = true;
+    if (!usuarioId) {
+      cargaToken.current += 1;
+      return () => { activo = false; };
+    }
+    const timer = setTimeout(() => {
+      void cargarPacientes(usuarioId).catch(error => {
+        if (activo) console.error('Error al cargar pacientes', error);
+      });
+    }, 0);
     return () => {
       activo = false;
+      clearTimeout(timer);
       cargaToken.current += 1;
     };
   }, [cargandoAuth, usuarioId, cargarPacientes]);
 
-  useEffect(() => {
-    if (cargando || !usuarioId || usuarioDatosId !== usuarioId) return;
-    AsyncStorage.setItem(`${CLAVE_ALMACENAMIENTO}:${usuarioId}`, JSON.stringify(pacientes)).catch(error =>
-      console.log('Error al guardar pacientes', error)
-    );
-  }, [pacientes, cargando, usuarioId, usuarioDatosId]);
-
-  const agregarPaciente = useCallback((datos: DatosPaciente) => {
-    const nuevo: Paciente = { ...datos, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` };
-    setPacientes(prev => [...prev, nuevo]);
+  const agregarPaciente = useCallback(async (datos: DatosPaciente) => {
+    if (!usuarioId) throw new Error('Inicia sesión para guardar un paciente.');
+    const { data, error } = await supabase.from('patients').insert({
+      owner_id: usuarioId,
+      name: datos.nombre.trim(),
+      birth_date: datos.fechaNacimiento || null,
+      phone: datos.telefono.replace(/\D/g, ''),
+      email: datos.correo.trim(),
+      pronouns: datos.pronombres ?? '',
+    }).select('id').single();
+    if (error) throw new Error(`No se pudo guardar el paciente: ${error.message}`);
+    const nuevo = { ...datos, id: data.id };
+    setPacientes(actuales => [...actuales, nuevo].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')));
     return nuevo.id;
+  }, [usuarioId]);
+
+  const editarPaciente = useCallback(async (id: string, datos: DatosPaciente) => {
+    const { error } = await supabase.from('patients').update({
+      name: datos.nombre.trim(),
+      birth_date: datos.fechaNacimiento || null,
+      phone: datos.telefono.replace(/\D/g, ''),
+      email: datos.correo.trim(),
+      pronouns: datos.pronombres ?? '',
+    }).eq('id', id);
+    if (error) throw new Error(`No se pudo actualizar el paciente: ${error.message}`);
+    setPacientes(actuales => actuales.map(paciente => paciente.id === id ? { ...datos, id } : paciente));
   }, []);
 
-  const editarPaciente = useCallback((id: string, datos: DatosPaciente) => {
-    setPacientes(prev => prev.map(p => (p.id === id ? { ...datos, id } : p)));
-  }, []);
-
-  const eliminarPaciente = useCallback((id: string) => {
-    setPacientes(prev => prev.filter(p => p.id !== id));
+  const eliminarPaciente = useCallback(async (id: string) => {
+    const { error } = await supabase.from('patients').delete().eq('id', id);
+    if (error) throw new Error(`No se pudo eliminar el paciente: ${error.message}`);
+    setPacientes(actuales => actuales.filter(paciente => paciente.id !== id));
   }, []);
 
   const valor = useMemo(() => ({
-    pacientes: usuarioId && usuarioDatosId === usuarioId ? pacientes : [],
-    cargando: cargando || Boolean(usuarioId && usuarioDatosId !== usuarioId),
+    pacientes: usuarioId && usuarioDatosId === usuarioId && !cargando ? pacientes : [],
+    cargando: Boolean(usuarioId && !errorCarga && (cargando || cargandoAuth || usuarioDatosId !== usuarioId)),
+    errorCarga,
     recargar,
     agregarPaciente,
     editarPaciente,
     eliminarPaciente,
-  }), [pacientes, cargando, usuarioId, usuarioDatosId, recargar, agregarPaciente, editarPaciente, eliminarPaciente]);
+  }), [pacientes, cargando, errorCarga, usuarioId, usuarioDatosId, cargandoAuth, recargar, agregarPaciente, editarPaciente, eliminarPaciente]);
 
   return <PacientesContext.Provider value={valor}>{children}</PacientesContext.Provider>;
 };

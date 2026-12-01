@@ -1,6 +1,6 @@
 import TouchableHaptico from '../components/TouchableHaptico';
 import React, { useContext, useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Platform } from 'react-native';
+import { Alert, View, Text, StyleSheet, ScrollView, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -220,7 +220,11 @@ export default function PantallaInicio() {
         fechaInicial={hoyStr}
         onCerrar={() => setModalNuevaCita(false)}
       />
-      <FormularioPaciente visible={modalNuevoPaciente} onCerrar={() => setModalNuevoPaciente(false)} onGuardar={datos => { agregarPaciente(datos); setModalNuevoPaciente(false); }} />
+      <FormularioPaciente visible={modalNuevoPaciente} onCerrar={() => setModalNuevoPaciente(false)} onGuardar={datos => {
+        void agregarPaciente(datos).then(() => setModalNuevoPaciente(false)).catch(error =>
+          Alert.alert('No se guardó el paciente', error instanceof Error ? error.message : 'Inténtalo de nuevo.')
+        );
+      }} />
     </View>
   );
 }

@@ -27,7 +27,7 @@ export default function PantallaFichaPaciente() {
   const citasContext = useContext(CitasContext);
   const pacientesContext = useContext(PacientesContext);
   if (!citasContext || !pacientesContext) throw new Error('Los contextos no están disponibles');
-  const { citas, editarCita, eliminarCita } = citasContext;
+  const { citas, recargar: recargarCitas, eliminarCita } = citasContext;
   const { pacientes, editarPaciente, eliminarPaciente } = pacientesContext;
 
   const [modalVisible, setModalVisible] = useState(false);
@@ -65,37 +65,37 @@ export default function PantallaFichaPaciente() {
   const edad = calcularEdad(paciente.fechaNacimiento);
   const diasCumple = diasParaCumple(paciente.fechaNacimiento);
 
-  const guardarCambios = (datos: DatosPaciente) => {
-    citas.filter(c => c.pacienteId === paciente.id && c.paciente !== datos.nombre).forEach(c => {
-      const { id, ...resto } = c;
-      editarCita(id, { ...resto, paciente: datos.nombre });
-    });
-    editarPaciente(paciente.id, datos);
-    setModalVisible(false);
+  const guardarCambios = async (datos: DatosPaciente) => {
+    try {
+      await editarPaciente(paciente.id, datos);
+      await recargarCitas();
+      setModalVisible(false);
+    } catch (error) {
+      Alert.alert('No se guardaron los cambios', error instanceof Error ? error.message : 'Inténtalo de nuevo.');
+    }
   };
 
   const confirmarEliminar = () => {
     Alert.alert(
       'Eliminar paciente',
-      `¿Eliminar permanentemente a ${paciente.nombre}? También se eliminarán todas sus citas. Esta acción no se puede deshacer.`,
+      `¿Eliminar permanentemente a ${paciente.nombre}? También se eliminarán todas sus citas y notas de sesión. Esta acción no se puede deshacer.`,
       [
         { text: 'Cancelar', style: 'cancel' },
         {
           text: 'Eliminar',
           style: 'destructive',
           onPress: () => {
-            citas
-              .filter(c => {
-                if (c.pacienteId) return c.pacienteId === paciente.id;
-                if (c.pacienteRevisar) return false;
-                const coincidencias = pacientes.filter(
-                  item => normalizarNombre(item.nombre) === normalizarNombre(c.paciente)
-                );
+            void (async () => {
+              const citasHeredadasSinVinculo = citas.filter(c => {
+                if (c.pacienteId || c.pacienteRevisar) return false;
+                const coincidencias = pacientes.filter(item => normalizarNombre(item.nombre) === normalizarNombre(c.paciente));
                 return coincidencias.length === 1 && coincidencias[0].id === paciente.id;
-              })
-              .forEach(c => eliminarCita(c.id));
-            eliminarPaciente(paciente.id);
-            router.back();
+              });
+              await Promise.all(citasHeredadasSinVinculo.map(cita => eliminarCita(cita.id)));
+              await eliminarPaciente(paciente.id);
+              await recargarCitas();
+              router.back();
+            })().catch(error => Alert.alert('No se pudo eliminar', error instanceof Error ? error.message : 'Inténtalo de nuevo.'));
           },
         },
       ]
@@ -103,13 +103,21 @@ export default function PantallaFichaPaciente() {
   };
 
   const copiarTelefono = async () => {
-    await Clipboard.setStringAsync(paciente.telefono);
-    Alert.alert('Copiado', 'El número de teléfono se copió al portapapeles.');
+    try {
+      await Clipboard.setStringAsync(paciente.telefono.replace(/\D/g, ''));
+      Alert.alert('Copiado', 'El número de teléfono se copió al portapapeles.');
+    } catch {
+      Alert.alert('No se pudo copiar', 'Inténtalo de nuevo.');
+    }
   };
 
   const copiarCorreo = async () => {
-    await Clipboard.setStringAsync(paciente.correo);
-    Alert.alert('Copiado', 'El correo electrónico se copió al portapapeles.');
+    try {
+      await Clipboard.setStringAsync(paciente.correo);
+      Alert.alert('Copiado', 'El correo electrónico se copió al portapapeles.');
+    } catch {
+      Alert.alert('No se pudo copiar', 'Inténtalo de nuevo.');
+    }
   };
 
   const abrirCita = (cita: Cita) => {
@@ -179,18 +187,20 @@ export default function PantallaFichaPaciente() {
             </View>
           </View>
 
-          <TouchableHaptico
-            style={styles.datoFila}
-            disabled={!paciente.telefono}
-            onPress={() => Linking.openURL(`tel:${paciente.telefono.replace(/\s/g, '')}`)}
-          >
-            <Ionicons name="call-outline" size={20} color={paleta.primaria} />
-            <View style={styles.infoDato}>
-              <Text style={styles.etiquetaDato}>Teléfono</Text>
-              <Text style={paciente.telefono ? styles.datoEnlace : styles.datoVacio}>
-                {paciente.telefono ? formatearTelefono10(paciente.telefono) : 'Sin teléfono'}
-              </Text>
-            </View>
+          <View style={styles.datoFila}>
+            <TouchableHaptico
+              style={styles.datoContacto}
+              disabled={!paciente.telefono}
+              onPress={() => Linking.openURL(`tel:${paciente.telefono.replace(/\D/g, '')}`)}
+            >
+              <Ionicons name="call-outline" size={20} color={paleta.primaria} />
+              <View style={styles.infoDato}>
+                <Text style={styles.etiquetaDato}>Teléfono</Text>
+                <Text style={paciente.telefono ? styles.datoEnlace : styles.datoVacio}>
+                  {paciente.telefono ? formatearTelefono10(paciente.telefono) : 'Sin teléfono'}
+                </Text>
+              </View>
+            </TouchableHaptico>
             {paciente.telefono ? (
               <TouchableHaptico
                 style={styles.botonCopiar}
@@ -201,20 +211,22 @@ export default function PantallaFichaPaciente() {
                 <Ionicons name="copy-outline" size={18} color={paleta.primaria} />
               </TouchableHaptico>
             ) : null}
-          </TouchableHaptico>
+          </View>
 
-          <TouchableHaptico
-            style={styles.datoFila}
-            disabled={!paciente.correo}
-            onPress={() => Linking.openURL(`mailto:${paciente.correo}`)}
-          >
-            <Ionicons name="mail-outline" size={20} color={paleta.primaria} />
-            <View style={styles.infoDato}>
-              <Text style={styles.etiquetaDato}>Correo electrónico</Text>
-              <Text style={paciente.correo ? styles.datoEnlace : styles.datoVacio}>
-                {paciente.correo || 'Sin correo'}
-              </Text>
-            </View>
+          <View style={styles.datoFila}>
+            <TouchableHaptico
+              style={styles.datoContacto}
+              disabled={!paciente.correo}
+              onPress={() => Linking.openURL(`mailto:${paciente.correo}`)}
+            >
+              <Ionicons name="mail-outline" size={20} color={paleta.primaria} />
+              <View style={styles.infoDato}>
+                <Text style={styles.etiquetaDato}>Correo electrónico</Text>
+                <Text style={paciente.correo ? styles.datoEnlace : styles.datoVacio}>
+                  {paciente.correo || 'Sin correo'}
+                </Text>
+              </View>
+            </TouchableHaptico>
             {paciente.correo ? (
               <TouchableHaptico
                 style={styles.botonCopiar}
@@ -225,7 +237,7 @@ export default function PantallaFichaPaciente() {
                 <Ionicons name="copy-outline" size={18} color={paleta.primaria} />
               </TouchableHaptico>
             ) : null}
-          </TouchableHaptico>
+          </View>
         </View>
 
         {/* Botón grande Agendar Cita */}
@@ -357,6 +369,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     borderBottomWidth: 1,
     borderBottomColor: paleta.inputBorde,
   },
+  datoContacto: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
   infoDato: {
     flex: 1,
   },

@@ -58,11 +58,14 @@ Verificación posterior:
 
 ## Llaves y variables
 
-- La llave publicable/anon puede estar en una app cliente solo despues de integrar Auth y RLS revisada; no reemplaza politicas.
+- La app Expo lee `EXPO_PUBLIC_SUPABASE_URL` y `EXPO_PUBLIC_SUPABASE_ANON_KEY` de `.env` en la raiz. `.env` debe permanecer ignorado por Git; la llave anon es publicable y RLS sigue siendo obligatoria.
 - La llave `service_role`, claves secretas y contrasena PostgreSQL son solo para entornos administrativos confiables; no incluirlas en la app movil, logs, screenshots, scripts versionados ni chat.
-- No existe todavia `.env.example` porque el MVP no consume variables de Supabase. Si se integra en otra etapa, crear una plantilla solo con nombres y valores de ejemplo no funcionales.
-- El bucket privado y sus políticas están desplegados; no se sincroniza la foto local de perfil. El acceso efectivo se probó localmente mediante `prepare_local_test_data.mjs`.
-- Auth remoto sigue sin integrarse en la aplicación. La app conserva AsyncStorage; no se importaron contraseñas ni respuestas de seguridad. Las opciones de verificación/recuperación del Dashboard no se inspeccionaron ni alteraron.
+- El cliente móvil (`src/services/supabase.ts`) conserva la sesión Auth en AsyncStorage y desactiva la detección de sesión por URL. No usar una llave `service_role` en Expo.
+- Auth usa correo y contraseña. El registro puede quedar esperando confirmación de correo, según la configuración Auth del proyecto; la app solo abre la agenda cuando Supabase entrega una sesión.
+- Al primer inicio de sesión de una cuenta local con el mismo correo, sus pacientes y citas/notas se importan de forma idempotente. Las altas nuevas de Supabase no importan registros locales de pruebas, aunque coincida el correo. Las claves antiguas compartidas solo se usan si su marcador local identifica explícitamente esa cuenta; los datos sin propietario conocido se dejan intactos y no se importan. Un plan local guarda UUID estables para reintentar importaciones parciales; no se importan hashes ni respuestas de seguridad.
+- Perfiles, pacientes, citas y notas de sesión se leen y escriben en Supabase. Las notas permanecen en `appointments.clinical_notes`; las citas vinculadas se leen desde `appointments_with_patient`, y las escrituras usan `appointments`.
+- AsyncStorage continúa únicamente para persistir la sesión Auth, una foto de perfil local (el esquema actual no almacena su ruta) y la copia de origen/plan de importación local. El bucket privado `profile-photos` no se sincroniza desde la app.
+- Las preferencias del proyecto Auth para confirmación y recuperación de correo no fueron verificadas ni modificadas en el Dashboard. La recuperación envía el correo mediante Supabase Auth; el destino del enlace depende de la URL de sitio y de los Redirect URLs configurados en el proyecto.
 
 ## Fuentes oficiales consultadas
 

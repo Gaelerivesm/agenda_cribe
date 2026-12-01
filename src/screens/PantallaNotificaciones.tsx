@@ -1,6 +1,6 @@
 import TouchableHaptico from '../components/TouchableHaptico';
 import React, { useContext, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Modal } from 'react-native';
+import { Alert, View, Text, StyleSheet, ScrollView, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -62,12 +62,16 @@ export default function PantallaNotificaciones() {
     router.push({ pathname: '/paciente/[pacienteId]', params: { pacienteId: id } });
   };
 
-  const actualizarEstadoCita = () => {
+  const actualizarEstadoCita = async () => {
     if (!accionCita) return;
     const cita = accionCita.cita;
     const { id, ...resto } = cita;
-    editarCita(id, { ...resto, estadoConfirmacion: accionCita.estado });
-    setAccionCita(null);
+    try {
+      await editarCita(id, { ...resto, estadoConfirmacion: accionCita.estado });
+      setAccionCita(null);
+    } catch (error) {
+      Alert.alert('No se actualizó la cita', error instanceof Error ? error.message : 'Comprueba tu conexión e inténtalo de nuevo.');
+    }
   };
 
   const textoCumple = (dias: number) => {

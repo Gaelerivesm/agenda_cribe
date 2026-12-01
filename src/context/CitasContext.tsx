@@ -1,9 +1,9 @@
 import React, { createContext, useState, useEffect, useCallback, useMemo, ReactNode, useContext, useRef } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from 'react-native';
 import { useAuth } from './AuthContext';
 import { PacientesContext } from './PacientesContext';
 import { EstadoConfirmacionCita } from '../utils/citas';
+import { supabase } from '../services/supabase';
 
 export interface Cita {
   id: string;
@@ -22,15 +22,12 @@ export type DatosCita = Omit<Cita, 'id'>;
 interface CitasContextType {
   citas: Cita[];
   cargando: boolean;
+  errorCarga: string | null;
   recargar: () => Promise<void>;
-  agregarCita: (cita: DatosCita) => void;
-  editarCita: (id: string, datos: DatosCita) => void;
-  eliminarCita: (id: string) => void;
+  agregarCita: (cita: DatosCita) => Promise<string>;
+  editarCita: (id: string, datos: DatosCita) => Promise<void>;
+  eliminarCita: (id: string) => Promise<void>;
 }
-
-const CLAVE_ALMACENAMIENTO = 'agenda_cribe_citas_v2';
-const CLAVE_ANTIGUA = 'agenda_cribe_citas_v1';
-const CLAVE_DUENO_ANTIGUO = 'agenda_cribe_citas_dueno_v1';
 
 export const formatearFecha = (fecha: Date) => {
   const anio = fecha.getFullYear();
@@ -41,19 +38,27 @@ export const formatearFecha = (fecha: Date) => {
 
 const normalizarNombrePaciente = (nombre: string) => nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es');
 
-const normalizarCitasGuardadas = (valor: unknown): Cita[] => {
-  if (!Array.isArray(valor)) return [];
-  return valor.flatMap((entrada: unknown) => {
-    if (!entrada || typeof entrada !== 'object') return [];
-    const cita = { ...(entrada as Record<string, unknown>) };
-    const estado = cita.estadoConfirmacion;
-    cita.estadoConfirmacion = estado === 'confirmada' || estado === 'cancelada' || estado === 'pendiente'
-      ? estado
-      : cita.confirmada === true ? 'confirmada' : 'pendiente';
-    delete cita.confirmada;
-    return [cita as unknown as Cita];
-  });
-};
+const desdeFila = (row: {
+  id: string;
+  patient_id: string | null;
+  patient_name: string;
+  patient_review_required: boolean;
+  appointment_date: string;
+  appointment_time: string;
+  appointment_type: string;
+  clinical_notes: string;
+  confirmation_status: EstadoConfirmacionCita;
+}): Cita => ({
+  id: row.id,
+  paciente: row.patient_name,
+  pacienteId: row.patient_id ?? undefined,
+  pacienteRevisar: row.patient_review_required,
+  fecha: row.appointment_date,
+  hora: row.appointment_time.slice(0, 5),
+  tipo: row.appointment_type,
+  notas: row.clinical_notes,
+  estadoConfirmacion: row.confirmation_status,
+});
 
 export const CitasContext = createContext<CitasContextType | undefined>(undefined);
 
@@ -63,6 +68,7 @@ export const CitasProvider = ({ children }: { children: ReactNode }) => {
   const usuarioId = usuarioActual?.id ?? null;
   const [citas, setCitas] = useState<Cita[]>([]);
   const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [usuarioDatosId, setUsuarioDatosId] = useState<string | null>(null);
   const cargaToken = useRef(0);
   const usuarioAlertaMigracion = useRef<string | null>(null);
@@ -70,121 +76,125 @@ export const CitasProvider = ({ children }: { children: ReactNode }) => {
   const cargarCitas = useCallback(async (id: string) => {
     const token = ++cargaToken.current;
     setCargando(true);
-    const claveUsuario = `${CLAVE_ALMACENAMIENTO}:${id}`;
+    setErrorCarga(null);
     try {
-      const guardado = await AsyncStorage.getItem(claveUsuario);
+      const { data, error } = await supabase.from('appointments_with_patient')
+        .select('id,patient_id,patient_name,patient_review_required,appointment_date,appointment_time,appointment_type,clinical_notes,confirmation_status')
+        .eq('owner_id', id)
+        .order('appointment_date')
+        .order('appointment_time');
+      if (error) throw new Error(`No se pudieron cargar las citas: ${error.message}`);
       if (token !== cargaToken.current) return;
-      if (guardado) {
-        setCitas(normalizarCitasGuardadas(JSON.parse(guardado)));
-      } else {
-        const [duenoAntiguo, antiguo] = await Promise.all([
-          AsyncStorage.getItem(CLAVE_DUENO_ANTIGUO),
-          AsyncStorage.getItem(CLAVE_ANTIGUA),
-        ]);
-        if (token !== cargaToken.current) return;
-        if (!duenoAntiguo && antiguo) {
-          await AsyncStorage.setItem(claveUsuario, antiguo);
-          if (token !== cargaToken.current) return;
-          await AsyncStorage.setItem(CLAVE_DUENO_ANTIGUO, id);
-          if (token !== cargaToken.current) return;
-          setCitas(normalizarCitasGuardadas(JSON.parse(antiguo)));
-        } else {
-          setCitas([]);
-        }
-      }
+      setCitas((data ?? []).map(row => desdeFila(row)));
       setUsuarioDatosId(id);
     } catch (error) {
-      console.log('Error al cargar citas', error);
-      if (token === cargaToken.current) setCitas([]);
+      const mensaje = error instanceof Error ? error.message : 'No se pudieron cargar las citas.';
+      setErrorCarga(mensaje);
+      throw error;
     } finally {
       if (token === cargaToken.current) setCargando(false);
     }
   }, []);
 
   const recargar = useCallback(async () => {
-    if (!usuarioId || cargandoAuth) return;
-    await cargarCitas(usuarioId);
+    if (usuarioId && !cargandoAuth) await cargarCitas(usuarioId);
   }, [usuarioId, cargandoAuth, cargarCitas]);
 
   useEffect(() => {
-    let activo = true;
     if (cargandoAuth) return;
-    const sincronizar = async () => {
-      if (!usuarioId) {
-        cargaToken.current += 1;
-        await Promise.resolve();
-        if (!activo) return;
-        setCitas([]);
-        setUsuarioDatosId(null);
-        setCargando(false);
-        return;
-      }
-      setCitas([]);
-      setUsuarioDatosId(null);
-      await cargarCitas(usuarioId);
-    };
-    void sincronizar();
+    let activo = true;
+    if (!usuarioId) {
+      cargaToken.current += 1;
+      return () => { activo = false; };
+    }
+    const timer = setTimeout(() => {
+      void cargarCitas(usuarioId).catch(error => {
+        if (activo) console.error('Error al cargar citas', error);
+      });
+    }, 0);
     return () => {
       activo = false;
+      clearTimeout(timer);
       cargaToken.current += 1;
     };
   }, [cargandoAuth, usuarioId, cargarCitas]);
 
   useEffect(() => {
-    if (!pacientesContext || pacientesContext.cargando || !usuarioId || usuarioDatosId !== usuarioId) return;
-    const citasAmbiguas = citas.filter(cita => !cita.pacienteId && pacientesContext.pacientes.filter(p => normalizarNombrePaciente(p.nombre) === normalizarNombrePaciente(cita.paciente)).length > 1);
-    if (citasAmbiguas.length > 0 && usuarioAlertaMigracion.current !== usuarioId) {
+    if (!pacientesContext || pacientesContext.cargando || cargando || !usuarioId) return;
+    const pacientes = pacientesContext.pacientes;
+    const ambiguas = citas.filter(cita => !cita.pacienteId && pacientes.filter(p => normalizarNombrePaciente(p.nombre) === normalizarNombrePaciente(cita.paciente)).length > 1);
+    if (ambiguas.length > 0 && usuarioAlertaMigracion.current !== usuarioId) {
       usuarioAlertaMigracion.current = usuarioId;
-      Alert.alert('Citas por revisar', `${citasAmbiguas.length} cita${citasAmbiguas.length === 1 ? '' : 's'} coincide${citasAmbiguas.length === 1 ? '' : 'n'} con pacientes que comparten nombre. Edita cada cita y selecciona la ficha correcta para vincularla.`);
+      Alert.alert('Citas por revisar', `${ambiguas.length} cita${ambiguas.length === 1 ? '' : 's'} coincide${ambiguas.length === 1 ? '' : 'n'} con pacientes que comparten nombre. Edita cada cita y selecciona la ficha correcta para vincularla.`);
     }
-    const temporizador = setTimeout(() => setCitas(actuales => {
-      let cambio = false;
-      const migradas = actuales.map(cita => {
-        if (cita.pacienteId) return cita;
-        const coincidencias = pacientesContext.pacientes.filter(p => normalizarNombrePaciente(p.nombre) === normalizarNombrePaciente(cita.paciente));
-        if (coincidencias.length === 1) {
-          cambio = true;
-          return { ...cita, pacienteId: coincidencias[0].id };
-        }
-        if (coincidencias.length > 1 && !cita.pacienteRevisar) {
-          cambio = true;
-          return { ...cita, pacienteRevisar: true };
-        }
-        return cita;
-      });
-      return cambio ? migradas : actuales;
-    }), 0);
-    return () => clearTimeout(temporizador);
-  }, [citas, pacientesContext, usuarioId, usuarioDatosId]);
+    const vinculos = citas.flatMap(cita => {
+      if (cita.pacienteId) return [];
+      const coincidencias = pacientes.filter(p => normalizarNombrePaciente(p.nombre) === normalizarNombrePaciente(cita.paciente));
+      return coincidencias.length === 1 ? [{ cita, paciente: coincidencias[0] }] : [];
+    });
+    if (vinculos.length === 0) return;
+    void Promise.all(vinculos.map(async ({ cita, paciente }) => {
+      const { error } = await supabase.from('appointments').update({
+        patient_id: paciente.id,
+        patient_name_snapshot: null,
+        patient_review_required: false,
+      }).eq('id', cita.id);
+      if (error) throw new Error(`No se pudo vincular la cita con el paciente: ${error.message}`);
+      setCitas(actuales => actuales.map(actual => actual.id === cita.id
+        ? { ...actual, pacienteId: paciente.id, paciente: paciente.nombre, pacienteRevisar: false }
+        : actual));
+    })).catch(error => console.error('Error al vincular citas heredadas con pacientes', error));
+  }, [citas, pacientesContext, usuarioId, cargando]);
 
-  useEffect(() => {
-    if (cargando || !usuarioId || usuarioDatosId !== usuarioId) return;
-    AsyncStorage.setItem(`${CLAVE_ALMACENAMIENTO}:${usuarioId}`, JSON.stringify(citas)).catch(error =>
-      console.log('Error al guardar citas', error)
-    );
-  }, [citas, cargando, usuarioId, usuarioDatosId]);
+  const agregarCita = useCallback(async (datos: DatosCita) => {
+    if (!usuarioId) throw new Error('Inicia sesión para guardar una cita.');
+    const row = {
+      owner_id: usuarioId,
+      patient_id: datos.pacienteId ?? null,
+      patient_name_snapshot: datos.pacienteId ? null : datos.paciente.trim(),
+      patient_review_required: datos.pacienteRevisar ?? false,
+      appointment_date: datos.fecha,
+      appointment_time: datos.hora.length === 5 ? `${datos.hora}:00` : datos.hora,
+      appointment_type: datos.tipo.trim() || 'Terapia individual',
+      clinical_notes: datos.notas,
+      confirmation_status: datos.estadoConfirmacion,
+    };
+    const { data, error } = await supabase.from('appointments').insert(row).select('id').single();
+    if (error) throw new Error(`No se pudo guardar la cita: ${error.message}`);
+    setCitas(actuales => [...actuales, { ...datos, id: data.id }]);
+    return data.id;
+  }, [usuarioId]);
 
-  const agregarCita = useCallback((datos: DatosCita) => {
-    const nueva: Cita = { ...datos, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` };
-    setCitas(prev => [...prev, nueva]);
+  const editarCita = useCallback(async (id: string, datos: DatosCita) => {
+    const { error } = await supabase.from('appointments').update({
+      patient_id: datos.pacienteId ?? null,
+      patient_name_snapshot: datos.pacienteId ? null : datos.paciente.trim(),
+      patient_review_required: datos.pacienteRevisar ?? false,
+      appointment_date: datos.fecha,
+      appointment_time: datos.hora.length === 5 ? `${datos.hora}:00` : datos.hora,
+      appointment_type: datos.tipo.trim() || 'Terapia individual',
+      clinical_notes: datos.notas,
+      confirmation_status: datos.estadoConfirmacion,
+    }).eq('id', id);
+    if (error) throw new Error(`No se pudo actualizar la cita: ${error.message}`);
+    setCitas(actuales => actuales.map(cita => cita.id === id ? { ...datos, id } : cita));
   }, []);
 
-  const editarCita = useCallback((id: string, datos: DatosCita) => {
-    setCitas(prev => prev.map(c => (c.id === id ? { ...datos, id } : c)));
-  }, []);
-
-  const eliminarCita = useCallback((id: string) => {
-    setCitas(prev => prev.filter(c => c.id !== id));
+  const eliminarCita = useCallback(async (id: string) => {
+    const { error } = await supabase.from('appointments').delete().eq('id', id);
+    if (error) throw new Error(`No se pudo eliminar la cita: ${error.message}`);
+    setCitas(actuales => actuales.filter(cita => cita.id !== id));
   }, []);
 
   const valor = useMemo(() => ({
-    citas: usuarioId && usuarioDatosId === usuarioId ? citas : [],
-    cargando: cargando || Boolean(usuarioId && usuarioDatosId !== usuarioId),
+    citas: usuarioId && usuarioDatosId === usuarioId && !cargando ? citas : [],
+    cargando: Boolean(usuarioId && !errorCarga && (cargando || cargandoAuth || usuarioDatosId !== usuarioId)),
+    errorCarga,
     recargar,
     agregarCita,
     editarCita,
     eliminarCita,
-  }), [citas, cargando, usuarioId, usuarioDatosId, recargar, agregarCita, editarCita, eliminarCita]);
+  }), [citas, cargando, errorCarga, usuarioId, usuarioDatosId, cargandoAuth, recargar, agregarCita, editarCita, eliminarCita]);
 
   return <CitasContext.Provider value={valor}>{children}</CitasContext.Provider>;
 };

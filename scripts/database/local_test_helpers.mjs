@@ -81,19 +81,23 @@ export async function crearOIniciarCuentaLocal(config, email, password, metadata
 }
 
 export async function consultarPerfilLocal(config, sesion) {
-  const email = sesion.user.email.replaceAll("'", "''");
-  const resultado = ejecutarNpx([
-    'db',
-    'query',
-    '--output-format',
-    'json',
-    `select id, full_name, username, phone from public.profiles where id = (select id from auth.users where email = '${email}')`,
-  ]);
-  const respuesta = JSON.parse(resultado);
-  if (!Array.isArray(respuesta.rows)) {
-    throw new Error('Supabase CLI no devolvió filas al consultar el perfil Auth local.');
+  const endpoint = new URL('/rest/v1/profiles', config.url);
+  endpoint.searchParams.set('select', 'id,full_name,username,phone');
+  endpoint.searchParams.set('id', `eq.${sesion.user.id}`);
+  const response = await fetch(endpoint, {
+    headers: {
+      apikey: config.anonKey,
+      authorization: `Bearer ${sesion.access_token}`,
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`No se pudo consultar el perfil local en Supabase: HTTP ${response.status}.`);
   }
-  return respuesta.rows;
+  const filas = await response.json();
+  if (!Array.isArray(filas)) {
+    throw new Error('Supabase REST no devolvió filas al consultar el perfil Auth local.');
+  }
+  return filas;
 }
 
 export async function intentarRegistroLocal(config, email, password, metadata) {

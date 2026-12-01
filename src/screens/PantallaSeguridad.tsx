@@ -1,8 +1,8 @@
 import TouchableHaptico from '../components/TouchableHaptico';
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ScreenCapture from 'expo-screen-capture';
 import { useAuth, validarPassword } from '../context/AuthContext';
@@ -10,15 +10,13 @@ import { obtenerPaleta, colorTextoContraste } from '../theme/tema';
 
 export default function PantallaSeguridad() {
   const insets = useSafeAreaInsets();
-  const { usuarioActual, cambiarPassword, verificarPasswordActual, actualizarPreguntaSeguridad } = useAuth();
+  const { usuarioActual, cambiarPassword, verificarPasswordActual } = useAuth();
   const paleta = obtenerPaleta(usuarioActual?.paleta, usuarioActual?.modoOscuro);
   const styles = useMemo(() => crearStyles(paleta), [paleta]);
   const [password, setPassword] = useState('');
   const [nuevaPassword, setNuevaPassword] = useState('');
   const [confirmacion, setConfirmacion] = useState('');
   const [desbloqueado, setDesbloqueado] = useState(false);
-  const [pregunta, setPregunta] = useState('');
-  const [respuesta, setRespuesta] = useState('');
   const [mostrarPasswordActual, setMostrarPasswordActual] = useState(false);
   const [mostrarNuevaPassword, setMostrarNuevaPassword] = useState(false);
   const [mostrarConfirmacion, setMostrarConfirmacion] = useState(false);
@@ -34,13 +32,26 @@ export default function PantallaSeguridad() {
     return () => { void ScreenCapture.allowScreenCaptureAsync('seguridad'); };
   }, []);
 
+  useFocusEffect(useCallback(() => {
+    const timer = setTimeout(() => {
+      setDesbloqueado(false);
+      setPassword('');
+      setNuevaPassword('');
+      setConfirmacion('');
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []));
+
   const autenticar = async () => {
-    if (!await verificarPasswordActual(password)) {
-      Alert.alert('Contraseña incorrecta', 'Escribe tu contraseña actual para continuar.');
-      return;
+    try {
+      if (!await verificarPasswordActual(password)) {
+        Alert.alert('Contraseña incorrecta', 'Escribe tu contraseña actual para continuar.');
+        return;
+      }
+      setDesbloqueado(true);
+    } catch (error) {
+      Alert.alert('No se pudo verificar', error instanceof Error ? error.message : 'Comprueba tu conexión e inténtalo de nuevo.');
     }
-    setPregunta(usuarioActual?.preguntaSeguridad ?? '');
-    setDesbloqueado(true);
   };
 
   const guardarPassword = async () => {
@@ -61,16 +72,6 @@ export default function PantallaSeguridad() {
     Alert.alert('Contraseña actualizada', 'Tu contraseña se cambió correctamente.');
   };
 
-  const guardarPregunta = async () => {
-    const resultado = await actualizarPreguntaSeguridad(password, pregunta, respuesta);
-    if (!resultado.exito) {
-      Alert.alert('No se guardó', resultado.error ?? 'Revisa los datos e inténtalo de nuevo.');
-      return;
-    }
-    setRespuesta('');
-    Alert.alert('Pregunta actualizada', 'La pregunta y la respuesta de seguridad quedaron guardadas.');
-  };
-
   return (
     <View style={[styles.contenedor, { paddingTop: insets.top + 10 }]}>
       <View style={styles.encabezado}>
@@ -84,7 +85,7 @@ export default function PantallaSeguridad() {
             <View style={styles.tarjeta}>
               <Ionicons name="shield-checkmark-outline" size={40} color={paleta.primaria} />
               <Text style={styles.subtitulo}>Protege tu cuenta</Text>
-              <Text style={styles.descripcion}>Confirma tu contraseña actual para ver o editar la pregunta de seguridad.</Text>
+              <Text style={styles.descripcion}>Confirma tu contraseña actual para administrar la seguridad de tu cuenta.</Text>
               <Text style={styles.label}>Contraseña actual</Text>
               <View style={styles.cajaPassword}>
                 <TextInput style={styles.inputPassword} value={password} onChangeText={setPassword} secureTextEntry={!mostrarPasswordActual} placeholder="Escribe tu contraseña" placeholderTextColor={paleta.textoSecundario} />
@@ -126,12 +127,8 @@ export default function PantallaSeguridad() {
               </View>
 
               <View style={styles.tarjeta}>
-                <Text style={styles.subtitulo}>Pregunta de seguridad</Text>
-                <Text style={styles.label}>Pregunta</Text>
-                <TextInput style={styles.input} value={pregunta} onChangeText={setPregunta} placeholder="Escribe una pregunta personal" placeholderTextColor={paleta.textoSecundario} maxLength={100} />
-                <Text style={styles.label}>Nueva respuesta</Text>
-                <TextInput style={styles.input} value={respuesta} onChangeText={setRespuesta} placeholder="Escribe una respuesta nueva" placeholderTextColor={paleta.textoSecundario} maxLength={80} />
-                <TouchableHaptico style={styles.botonPrimario} onPress={() => { void guardarPregunta(); }}><Text style={styles.textoPrimario}>Guardar pregunta</Text></TouchableHaptico>
+                <Text style={styles.subtitulo}>Recuperación de contraseña</Text>
+                <Text style={styles.descripcion}>La recuperación se realiza con el enlace que Supabase Auth envía al correo de tu cuenta. Si no recuerdas tu contraseña, solicita el enlace desde «¿Olvidaste tu contraseña?» en la pantalla de inicio de sesión.</Text>
               </View>
             </>
           )}
@@ -151,10 +148,8 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   subtitulo: { fontSize: 17, fontWeight: '700', color: paleta.texto, marginVertical: 8 },
   descripcion: { color: paleta.textoSecundario, lineHeight: 20, marginBottom: 16 },
   label: { fontSize: 13, fontWeight: '600', color: paleta.textoSecundario, marginBottom: 6, marginTop: 8 },
-  input: { minHeight: 46, paddingHorizontal: 12, backgroundColor: paleta.inputFondo, borderWidth: 1, borderColor: paleta.inputBorde, borderRadius: 14, color: paleta.texto },
   cajaPassword: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, backgroundColor: paleta.inputFondo, borderWidth: 1, borderColor: paleta.inputBorde, borderRadius: 14 },
   inputPassword: { flex: 1, minHeight: 44, color: paleta.texto },
-  requisito: { color: paleta.textoSecundario, fontSize: 12, marginTop: 8 },
   listaRequisitos: { marginTop: 8, gap: 4 },
   filaRequisito: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   textoRequisito: { color: paleta.textoSecundario, fontSize: 12 },

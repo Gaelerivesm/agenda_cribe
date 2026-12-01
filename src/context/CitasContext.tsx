@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from 'react-native';
 import { useAuth } from './AuthContext';
 import { PacientesContext } from './PacientesContext';
+import { EstadoConfirmacionCita } from '../utils/citas';
 
 export interface Cita {
   id: string;
@@ -13,7 +14,7 @@ export interface Cita {
   hora: string;
   tipo: string;
   notas: string;
-  confirmada: boolean;
+  estadoConfirmacion: EstadoConfirmacionCita;
 }
 
 export type DatosCita = Omit<Cita, 'id'>;
@@ -40,6 +41,20 @@ export const formatearFecha = (fecha: Date) => {
 
 const normalizarNombrePaciente = (nombre: string) => nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es');
 
+const normalizarCitasGuardadas = (valor: unknown): Cita[] => {
+  if (!Array.isArray(valor)) return [];
+  return valor.flatMap((entrada: unknown) => {
+    if (!entrada || typeof entrada !== 'object') return [];
+    const cita = { ...(entrada as Record<string, unknown>) };
+    const estado = cita.estadoConfirmacion;
+    cita.estadoConfirmacion = estado === 'confirmada' || estado === 'cancelada' || estado === 'pendiente'
+      ? estado
+      : cita.confirmada === true ? 'confirmada' : 'pendiente';
+    delete cita.confirmada;
+    return [cita as unknown as Cita];
+  });
+};
+
 export const CitasContext = createContext<CitasContextType | undefined>(undefined);
 
 export const CitasProvider = ({ children }: { children: ReactNode }) => {
@@ -60,7 +75,7 @@ export const CitasProvider = ({ children }: { children: ReactNode }) => {
       const guardado = await AsyncStorage.getItem(claveUsuario);
       if (token !== cargaToken.current) return;
       if (guardado) {
-        setCitas(JSON.parse(guardado) as Cita[]);
+        setCitas(normalizarCitasGuardadas(JSON.parse(guardado)));
       } else {
         const [duenoAntiguo, antiguo] = await Promise.all([
           AsyncStorage.getItem(CLAVE_DUENO_ANTIGUO),
@@ -72,7 +87,7 @@ export const CitasProvider = ({ children }: { children: ReactNode }) => {
           if (token !== cargaToken.current) return;
           await AsyncStorage.setItem(CLAVE_DUENO_ANTIGUO, id);
           if (token !== cargaToken.current) return;
-          setCitas(JSON.parse(antiguo));
+          setCitas(normalizarCitasGuardadas(JSON.parse(antiguo)));
         } else {
           setCitas([]);
         }

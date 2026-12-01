@@ -1,6 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import { Cita } from '../context/CitasContext';
 import { Paciente } from '../context/PacientesContext';
+import { obtenerEstadoConfirmacion } from '../utils/citas';
 
 const PREFIJO = 'agenda-cribe:';
 
@@ -59,19 +60,37 @@ export async function sincronizarNotificaciones(citas: Cita[], pacientes: Pacien
   const ahora = Date.now();
   const tareas: { fecha: Date; titulo: string; cuerpo: string; clave: string; trigger: Notifications.NotificationTriggerInput }[] = [];
   for (const cita of citas) {
+    const estado = obtenerEstadoConfirmacion(cita);
+    if (estado === 'cancelada') continue;
     const hoy = new Date();
     const hoyStr = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
     if (preferencias.citasHoy === false && cita.fecha === hoyStr) continue;
-    if (preferencias.porConfirmar === false && !cita.confirmada) continue;
+    if (estado === 'pendiente' && preferencias.porConfirmar === false) continue;
     const inicio = fechaYHora(cita.fecha, cita.hora);
     if (!inicio) continue;
-    for (const [ms, clave, etiqueta] of [
-      [24 * 60 * 60 * 1000, '24h', 'mañana'],
-      [60 * 60 * 1000, '1h', 'en una hora'],
-    ] as const) {
+    const recordatorios = estado === 'pendiente'
+      ? [
+          [7 * 24 * 60 * 60 * 1000, '7d', 'en una semana'],
+          [24 * 60 * 60 * 1000, '24h', 'mañana'],
+          [12 * 60 * 60 * 1000, '12h', 'en 12 horas'],
+        ] as const
+      : [
+          [24 * 60 * 60 * 1000, '24h', 'mañana'],
+          [60 * 60 * 1000, '1h', 'en una hora'],
+        ] as const;
+    for (const [ms, clave, etiqueta] of recordatorios) {
       const fecha = new Date(inicio.getTime() - ms);
       if (fecha.getTime() <= ahora) continue;
-      tareas.push({ fecha, titulo: 'Próxima cita', cuerpo: `Tienes una cita con ${cita.paciente} ${etiqueta}.`, clave: `${PREFIJO}cita:${cita.id}:${clave}`, trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: fecha } });
+      const esPendiente = estado === 'pendiente';
+      tareas.push({
+        fecha,
+        titulo: esPendiente ? 'Confirma tu cita' : 'Próxima cita',
+        cuerpo: esPendiente
+          ? `Recuerda confirmar la cita con ${cita.paciente} ${etiqueta}.`
+          : `Tienes una cita con ${cita.paciente} ${etiqueta}.`,
+        clave: `${PREFIJO}cita:${cita.id}:${esPendiente ? 'pendiente:' : ''}${clave}`,
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: fecha },
+      });
     }
   }
 

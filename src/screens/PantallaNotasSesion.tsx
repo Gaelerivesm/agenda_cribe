@@ -13,6 +13,7 @@ import { useAuth } from '../context/AuthContext';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { PacientesContext } from '../context/PacientesContext';
 import { usePreventScreenCapture } from 'expo-screen-capture';
+import { etiquetaEstadoConfirmacion, obtenerEstadoConfirmacion } from '../utils/citas';
 
 interface EditorProps {
   cita: Cita;
@@ -73,7 +74,7 @@ function EditorNotasSesion({ cita, modoInicial, paleta, styles }: EditorProps) {
           </View>
           <View style={styles.insigniaConfirmada}>
             <Text style={styles.textoInsignia}>
-              {cita.confirmada ? 'Confirmada' : 'Pendiente'}
+              {etiquetaEstadoConfirmacion(obtenerEstadoConfirmacion(cita))}
             </Text>
           </View>
         </View>

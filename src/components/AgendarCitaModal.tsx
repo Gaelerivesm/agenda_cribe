@@ -2,7 +2,7 @@ import TouchableHaptico from './TouchableHaptico';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
-  Switch, Text, TextInput, View,
+  Text, TextInput, View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Cita, CitasContext, formatearFecha } from '../context/CitasContext';
@@ -14,6 +14,7 @@ import { fechaLarga, normalizarNombre } from '../utils/utilidades';
 import { useAuth } from '../context/AuthContext';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { reproducirHaptico } from '../utils/retroalimentacion';
+import { etiquetaEstadoConfirmacion, EstadoConfirmacionCita, opcionesEstadoConfirmacionCita, obtenerEstadoConfirmacion } from '../utils/citas';
 
 interface Props {
   visible: boolean;
@@ -66,7 +67,9 @@ function AgendarCitaContenido({
   const [pacienteId, setPacienteId] = useState(cita?.pacienteId ?? '');
   const [tipo, setTipo] = useState(cita?.tipo ?? '');
   const [notas, setNotas] = useState(cita?.notas ?? '');
-  const [confirmada, setConfirmada] = useState(cita?.confirmada ?? false);
+  const [estadoConfirmacion, setEstadoConfirmacion] = useState<EstadoConfirmacionCita>(
+    cita ? obtenerEstadoConfirmacion(cita) : 'pendiente'
+  );
   const [selectorFechaHora, setSelectorFechaHora] = useState<'fecha' | 'hora' | null>(null);
   const [listaPacientesVisible, setListaPacientesVisible] = useState(false);
   const [busquedaActiva, setBusquedaActiva] = useState(false);
@@ -97,13 +100,13 @@ function AgendarCitaContenido({
     const datos = {
       paciente: paciente.trim(), pacienteId: pacienteId || undefined, pacienteRevisar: false, fecha, hora,
       tipo: tipo.trim() || 'Terapia individual',
-      notas: notas.trim(), confirmada,
+      notas: notas.trim(), estadoConfirmacion,
     };
     const nuevoInicio = parsearFecha(fecha)!;
     const [horasNueva, minutosNueva] = hora.split(':').map(Number);
     nuevoInicio.setHours(horasNueva, minutosNueva, 0, 0);
     const conflictos = citas.filter(otra => {
-      if (otra.id === cita?.id || otra.fecha !== fecha) return false;
+      if (otra.id === cita?.id || otra.fecha !== fecha || obtenerEstadoConfirmacion(otra) === 'cancelada') return false;
       const inicio = parsearFecha(otra.fecha);
       if (!inicio) return false;
       const [h, m] = otra.hora.split(':').map(Number);
@@ -131,7 +134,7 @@ function AgendarCitaContenido({
       return;
     }
     confirmarGuardado();
-  }, [agregarCita, agregarPaciente, cita, citas, confirmada, editarCita, fecha, hora, horaValida, notas, onCerrar, onGuardarCita, paciente, pacienteId, pacientes, tipo]);
+  }, [agregarCita, agregarPaciente, cita, citas, editarCita, estadoConfirmacion, fecha, hora, horaValida, notas, onCerrar, onGuardarCita, paciente, pacienteId, pacientes, tipo]);
 
   const hayCambios = fecha !== (cita?.fecha ?? fechaInicial)
     || hora !== (cita?.hora ?? '')
@@ -139,7 +142,7 @@ function AgendarCitaContenido({
     || pacienteId !== (cita?.pacienteId ?? '')
     || tipo !== (cita?.tipo ?? '')
     || notas !== (cita?.notas ?? '')
-    || confirmada !== (cita?.confirmada ?? false);
+    || estadoConfirmacion !== (cita ? obtenerEstadoConfirmacion(cita) : 'pendiente');
   const intentarSalir = useCallback(() => {
     if (!hayCambios) { onCerrar(); return; }
     Alert.alert('¿Guardar cambios?', 'Tienes cambios sin guardar en la cita.', [
@@ -279,9 +282,25 @@ function AgendarCitaContenido({
             <Text style={styles.label}>Notas de la sesión</Text>
             <TextInput style={[styles.input, styles.inputArea]} value={notas} onChangeText={setNotas} placeholder="Motivo de consulta, observaciones..." placeholderTextColor={paleta.textoSecundario} multiline />
 
-            <View style={styles.filaSwitch}>
-              <Text style={styles.labelSwitch}>¿Cita confirmada?</Text>
-              <Switch value={confirmada} onValueChange={valor => { reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja'); setConfirmada(valor); }} trackColor={{ true: paleta.primaria, false: paleta.inputBorde }} />
+            <Text style={styles.labelEstado}>Estado de la cita</Text>
+            <View style={styles.opcionesEstado}>
+              {opcionesEstadoConfirmacionCita.map(opcion => (
+                <TouchableHaptico
+                  key={opcion.valor}
+                  style={[styles.opcionEstado, estadoConfirmacion === opcion.valor && styles.opcionEstadoActiva]}
+                  onPress={() => {
+                    reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja');
+                    setEstadoConfirmacion(opcion.valor);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: estadoConfirmacion === opcion.valor }}
+                  accessibilityLabel={etiquetaEstadoConfirmacion(opcion.valor)}
+                >
+                  <Text style={[styles.textoOpcionEstado, estadoConfirmacion === opcion.valor && styles.textoOpcionEstadoActivo]}>
+                    {etiquetaEstadoConfirmacion(opcion.valor)}
+                  </Text>
+                </TouchableHaptico>
+              ))}
             </View>
 
             <TouchableHaptico style={styles.botonGuardar} onPress={guardar}>
@@ -373,8 +392,12 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   sinPacientes: { padding: 14, color: paleta.textoSecundario, fontSize: 13 },
   input: { minHeight: 46, paddingHorizontal: 12, marginBottom: 14, backgroundColor: paleta.inputFondo, borderWidth: 1, borderColor: paleta.inputBorde, borderRadius: 14, color: paleta.texto },
   inputArea: { minHeight: 90, paddingTop: 12, textAlignVertical: 'top' },
-  filaSwitch: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: 8 },
-  labelSwitch: { fontSize: 14, fontWeight: 'bold', color: paleta.textoSecundario },
+  labelEstado: { fontSize: 13, fontWeight: 'bold', color: paleta.textoSecundario, marginTop: 4, marginBottom: 8 },
+  opcionesEstado: { flexDirection: 'row', gap: 6, marginBottom: 8 },
+  opcionEstado: { flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 5, paddingVertical: 7, borderRadius: 12, borderWidth: 1, borderColor: paleta.inputBorde, backgroundColor: paleta.inputFondo },
+  opcionEstadoActiva: { backgroundColor: paleta.primaria, borderColor: paleta.primaria },
+  textoOpcionEstado: { color: paleta.textoSecundario, fontSize: 11, textAlign: 'center', fontWeight: '600' },
+  textoOpcionEstadoActivo: { color: colorTextoContraste(paleta.primaria), fontWeight: '700' },
   botonGuardar: { alignItems: 'center', backgroundColor: paleta.primaria, padding: 15, borderRadius: 14, marginTop: 12 },
   textoGuardar: { color: colorTextoContraste(paleta.primaria), fontSize: 15, fontWeight: 'bold' },
   botonEliminar: { alignItems: 'center', padding: 14, marginTop: 8 },

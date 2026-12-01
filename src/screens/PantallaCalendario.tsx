@@ -11,7 +11,7 @@ import BotonAccionesRapidas from '../components/BotonAccionesRapidas';
 import { PacientesContext } from '../context/PacientesContext';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { useAuth } from '../context/AuthContext';
-import { obtenerEstadoCita } from '../utils/citas';
+import { etiquetaEstadoConfirmacion, obtenerEstadoConfirmacion, obtenerEstadoCita } from '../utils/citas';
 import { reproducirHaptico } from '../utils/retroalimentacion';
 
 type Vista = 'Semana' | 'Mes' | 'Año';
@@ -312,6 +312,23 @@ export default function PantallaCalendario() {
                                   {obtenerEstadoCita(cita.fecha, cita.hora, ahora)}
                                 </Text>
                               </View>
+                            </View>
+                            <View style={[styles.badgeConfirmacion, {
+                              backgroundColor: obtenerEstadoConfirmacion(cita) === 'confirmada'
+                                ? (paleta.esOscuro ? 'rgba(52,211,153,0.14)' : '#ECFDF5')
+                                : obtenerEstadoConfirmacion(cita) === 'cancelada'
+                                ? (paleta.esOscuro ? 'rgba(248,113,113,0.14)' : '#FEF2F2')
+                                : (paleta.esOscuro ? 'rgba(251,191,36,0.14)' : '#FFFBEB'),
+                            }]}>
+                              <Text style={[styles.textoBadgeConfirmacion, {
+                                color: obtenerEstadoConfirmacion(cita) === 'confirmada'
+                                  ? (paleta.esOscuro ? '#34D399' : '#047857')
+                                  : obtenerEstadoConfirmacion(cita) === 'cancelada'
+                                  ? (paleta.esOscuro ? '#F87171' : '#B91C1C')
+                                  : (paleta.esOscuro ? '#FBBF24' : '#B45309'),
+                              }]}>
+                                {etiquetaEstadoConfirmacion(obtenerEstadoConfirmacion(cita))}
+                              </Text>
                             </View>
                             <Text style={styles.nombrePacienteCitaTimeline}>{cita.paciente}</Text>
                             <Text style={styles.tipoCitaTimeline}>{cita.tipo}</Text>
@@ -705,6 +722,14 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     fontWeight: 'bold',
     color: paleta.primaria,
   },
+  badgeConfirmacion: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    marginTop: 6,
+  },
+  textoBadgeConfirmacion: { fontSize: 11, fontWeight: '700' },
   nombrePacienteCitaTimeline: {
     fontSize: 15,
     fontWeight: 'bold',

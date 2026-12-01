@@ -12,7 +12,7 @@ import FormularioPaciente from '../components/Formulariopaciente';
 import BotonAccionesRapidas from '../components/BotonAccionesRapidas';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { iniciales, fechaLarga, fechaCorta } from '../utils/utilidades';
-import { obtenerEstadoCita } from '../utils/citas';
+import { etiquetaEstadoConfirmacion, obtenerEstadoConfirmacion, obtenerEstadoCita } from '../utils/citas';
 
 const DIAS_SEMANA = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 
@@ -56,8 +56,9 @@ export default function PantallaInicio() {
   const fechaTextoHoy = `${DIAS_SEMANA[ahora.getDay()]}, ${fechaLarga(hoyStr)}`;
 
   const { citasHoy, completadasHoy, pendientesHoy, proximaCita } = (() => {
-    const hoy = citas.filter(c => c.fecha === hoyStr);
-    const futuras = citas
+    const activas = citas.filter(c => obtenerEstadoConfirmacion(c) !== 'cancelada');
+    const hoy = activas.filter(c => c.fecha === hoyStr);
+    const futuras = activas
       .filter(c => `${c.fecha} ${c.hora}` >= marcaAhora)
       .sort((a, b) => `${a.fecha} ${a.hora}`.localeCompare(`${b.fecha} ${b.hora}`));
 
@@ -149,9 +150,17 @@ export default function PantallaInicio() {
 
             <View style={styles.filaPieCita}>
               <Text style={styles.horaTextoCita}>{proximaCita.hora} hrs · {proximaCita.fecha === hoyStr ? 'Hoy' : proximaCita.fecha === formatearFecha(new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() + 1)) ? 'Mañana' : fechaLarga(proximaCita.fecha)}</Text>
-              <View style={styles.badgeConfirmada}>
-                <Text style={styles.textoBadgeConfirmada}>
-                  {proximaCita.confirmada ? 'Confirmada' : 'Por confirmar'}
+              <View style={[styles.badgeConfirmada, {
+                backgroundColor: obtenerEstadoConfirmacion(proximaCita) === 'confirmada'
+                  ? (paleta.esOscuro ? 'rgba(52,211,153,0.14)' : '#ECFDF5')
+                  : (paleta.esOscuro ? 'rgba(251,191,36,0.14)' : '#FFFBEB'),
+              }]}>
+                <Text style={[styles.textoBadgeConfirmada, {
+                  color: obtenerEstadoConfirmacion(proximaCita) === 'confirmada'
+                    ? (paleta.esOscuro ? '#34D399' : '#047857')
+                    : (paleta.esOscuro ? '#FBBF24' : '#B45309'),
+                }]}>
+                  {etiquetaEstadoConfirmacion(obtenerEstadoConfirmacion(proximaCita))}
                 </Text>
               </View>
             </View>

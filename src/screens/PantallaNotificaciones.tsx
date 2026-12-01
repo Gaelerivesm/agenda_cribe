@@ -9,6 +9,7 @@ import { PacientesContext, Paciente, diasParaCumple, edadQueCumple } from '../co
 import { marcaAhora, marcaTiempo, etiquetaRelativa, fechaCorta } from '../utils/utilidades';
 import { useAuth } from '../context/AuthContext';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
+import { obtenerEstadoConfirmacion } from '../utils/citas';
 
 type NombreIcono = keyof typeof Ionicons.glyphMap;
 
@@ -29,13 +30,16 @@ export default function PantallaNotificaciones() {
   if (!citasContext || !pacientesContext) throw new Error('Los contextos no están disponibles');
   const { citas, editarCita } = citasContext;
   const { pacientes } = pacientesContext;
-  const [citaPendienteConfirmacion, setCitaPendienteConfirmacion] = useState<Cita | null>(null);
+  const [accionCita, setAccionCita] = useState<{
+    cita: Cita;
+    estado: 'confirmada' | 'cancelada';
+  } | null>(null);
 
   const { citasHoy, porConfirmar, cumpleanos } = useMemo(() => {
     const ahora = marcaAhora();
     const hoyStr = formatearFecha(new Date());
     const futuras = citas
-      .filter(c => marcaTiempo(c.fecha, c.hora) >= ahora)
+      .filter(c => marcaTiempo(c.fecha, c.hora) >= ahora && obtenerEstadoConfirmacion(c) !== 'cancelada')
       .sort((a, b) => marcaTiempo(a.fecha, a.hora).localeCompare(marcaTiempo(b.fecha, b.hora)));
 
     const cumples: CumpleProximo[] = pacientes
@@ -45,7 +49,7 @@ export default function PantallaNotificaciones() {
 
     return {
       citasHoy: usuarioActual?.notificarCitasHoy === false ? [] : futuras.filter(c => c.fecha === hoyStr),
-      porConfirmar: usuarioActual?.notificarPorConfirmar === false ? [] : futuras.filter(c => !c.confirmada && c.fecha !== hoyStr).slice(0, 10),
+      porConfirmar: usuarioActual?.notificarPorConfirmar === false ? [] : futuras.filter(c => obtenerEstadoConfirmacion(c) === 'pendiente' && c.fecha !== hoyStr).slice(0, 10),
       cumpleanos: usuarioActual?.notificarCumpleanos === false ? [] : cumples,
     };
   }, [citas, pacientes, usuarioActual]);
@@ -58,12 +62,12 @@ export default function PantallaNotificaciones() {
     router.push({ pathname: '/paciente/[pacienteId]', params: { pacienteId: id } });
   };
 
-  const confirmarCita = () => {
-    if (!citaPendienteConfirmacion) return;
-    const cita = citaPendienteConfirmacion;
+  const actualizarEstadoCita = () => {
+    if (!accionCita) return;
+    const cita = accionCita.cita;
     const { id, ...resto } = cita;
-    editarCita(id, { ...resto, confirmada: true });
-    setCitaPendienteConfirmacion(null);
+    editarCita(id, { ...resto, estadoConfirmacion: accionCita.estado });
+    setAccionCita(null);
   };
 
   const textoCumple = (dias: number) => {
@@ -80,7 +84,7 @@ export default function PantallaNotificaciones() {
     titulo: string,
     detalle: string,
     alPresionar: () => void,
-    accion?: { texto: string; alPresionar: () => void }
+    acciones?: { texto: string; alPresionar: () => void; destructiva?: boolean }[]
   ) => (
     <TouchableHaptico key={clave} style={styles.tarjeta} onPress={alPresionar}>
       <View style={[styles.circuloIcono, { backgroundColor: colorFondo }]}>
@@ -90,10 +94,18 @@ export default function PantallaNotificaciones() {
         <Text style={styles.tituloTarjeta}>{titulo}</Text>
         <Text style={styles.detalleTarjeta}>{detalle}</Text>
       </View>
-      {accion ? (
-        <TouchableHaptico style={styles.botonAccion} onPress={accion.alPresionar}>
-          <Text style={styles.textoAccion}>{accion.texto}</Text>
-        </TouchableHaptico>
+      {acciones ? (
+        <View style={styles.accionesTarjeta}>
+          {acciones.map(accion => (
+            <TouchableHaptico
+              key={accion.texto}
+              style={[styles.botonAccion, accion.destructiva && styles.botonAccionDestructivo]}
+              onPress={accion.alPresionar}
+            >
+              <Text style={styles.textoAccion}>{accion.texto}</Text>
+            </TouchableHaptico>
+          ))}
+        </View>
       ) : (
         <Ionicons name="chevron-forward" size={18} color={paleta.textoSecundario} />
       )}
@@ -130,7 +142,12 @@ export default function PantallaNotificaciones() {
                 `${c.hora} hrs`,
                 `${c.paciente} · ${c.tipo}`,
                 () => abrirCita(c),
-                !c.confirmada ? { texto: 'Confirmar', alPresionar: () => setCitaPendienteConfirmacion(c) } : undefined
+                [
+                  ...(obtenerEstadoConfirmacion(c) === 'pendiente'
+                    ? [{ texto: 'Confirmar', alPresionar: () => setAccionCita({ cita: c, estado: 'confirmada' }) }]
+                    : []),
+                  { texto: 'Cancelar', alPresionar: () => setAccionCita({ cita: c, estado: 'cancelada' }), destructiva: true },
+                ]
               )
             )}
           </View>
@@ -148,7 +165,10 @@ export default function PantallaNotificaciones() {
                 c.paciente,
                 `${etiquetaRelativa(c.fecha)}, ${c.hora} · ${c.tipo}`,
                 () => abrirCita(c),
-                { texto: 'Confirmar', alPresionar: () => setCitaPendienteConfirmacion(c) }
+                [
+                  { texto: 'Confirmar', alPresionar: () => setAccionCita({ cita: c, estado: 'confirmada' }) },
+                  { texto: 'Cancelar', alPresionar: () => setAccionCita({ cita: c, estado: 'cancelada' }), destructiva: true },
+                ]
               )
             )}
           </View>
@@ -172,36 +192,47 @@ export default function PantallaNotificaciones() {
         ) : null}
       </ScrollView>
       <Modal
-        visible={citaPendienteConfirmacion !== null}
+        visible={accionCita !== null}
         transparent
         animationType="fade"
-        onRequestClose={() => setCitaPendienteConfirmacion(null)}
+        onRequestClose={() => setAccionCita(null)}
       >
         <View style={styles.fondoModal}>
           <View style={styles.dialogoConfirmacion}>
             <View style={styles.iconoConfirmacion}>
-              <Ionicons name="checkmark-circle-outline" size={32} color={paleta.primaria} />
+              <Ionicons
+                name={accionCita?.estado === 'cancelada' ? 'close-circle-outline' : 'checkmark-circle-outline'}
+                size={32}
+                color={accionCita?.estado === 'cancelada' ? '#dc2626' : paleta.primaria}
+              />
             </View>
-            <Text style={styles.tituloConfirmacion}>¿Confirmar esta cita?</Text>
+            <Text style={styles.tituloConfirmacion}>
+              {accionCita?.estado === 'cancelada' ? '¿Cancelar esta cita?' : '¿Confirmar esta cita?'}
+            </Text>
             <Text style={styles.detalleConfirmacion}>
-              {citaPendienteConfirmacion
-                ? `${citaPendienteConfirmacion.paciente}\n${etiquetaRelativa(citaPendienteConfirmacion.fecha)}, ${citaPendienteConfirmacion.hora} · ${citaPendienteConfirmacion.tipo}`
+              {accionCita
+                ? `${accionCita.cita.paciente}\n${etiquetaRelativa(accionCita.cita.fecha)}, ${accionCita.cita.hora} · ${accionCita.cita.tipo}`
                 : ''}
             </Text>
             <View style={styles.accionesConfirmacion}>
               <TouchableHaptico
                 style={styles.botonCancelarConfirmacion}
-                onPress={() => setCitaPendienteConfirmacion(null)}
+                onPress={() => setAccionCita(null)}
                 accessibilityRole="button"
               >
-                <Text style={styles.textoCancelarConfirmacion}>Cancelar</Text>
+                <Text style={styles.textoCancelarConfirmacion}>Volver</Text>
               </TouchableHaptico>
               <TouchableHaptico
-                style={styles.botonAceptarConfirmacion}
-                onPress={confirmarCita}
+                style={[
+                  styles.botonAceptarConfirmacion,
+                  accionCita?.estado === 'cancelada' && styles.botonAceptarDestructivo,
+                ]}
+                onPress={actualizarEstadoCita}
                 accessibilityRole="button"
               >
-                <Text style={styles.textoAceptarConfirmacion}>Confirmar</Text>
+                <Text style={styles.textoAceptarConfirmacion}>
+                  {accionCita?.estado === 'cancelada' ? 'Cancelar cita' : 'Confirmar'}
+                </Text>
               </TouchableHaptico>
             </View>
           </View>
@@ -245,12 +276,14 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   infoTarjeta: { flex: 1 },
   tituloTarjeta: { fontSize: 15, fontWeight: 'bold', color: paleta.texto },
   detalleTarjeta: { fontSize: 13, color: paleta.textoSecundario, marginTop: 2 },
+  accionesTarjeta: { flexDirection: 'row', gap: 6 },
   botonAccion: {
     backgroundColor: paleta.primaria,
     paddingVertical: 7,
-    paddingHorizontal: 14,
+    paddingHorizontal: 9,
     borderRadius: 12,
   },
+  botonAccionDestructivo: { backgroundColor: '#dc2626' },
   textoAccion: { color: colorTextoContraste(paleta.primaria), fontSize: 12, fontWeight: 'bold' },
   fondoModal: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 24 },
   dialogoConfirmacion: { width: '100%', maxWidth: 380, backgroundColor: paleta.tarjeta, borderRadius: 22, padding: 24, alignItems: 'center', borderWidth: 1, borderColor: paleta.borde, elevation: 8 },
@@ -261,6 +294,7 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
   botonCancelarConfirmacion: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: 'center', backgroundColor: paleta.inputFondo, borderWidth: 1, borderColor: paleta.inputBorde },
   textoCancelarConfirmacion: { color: paleta.texto, fontSize: 14, fontWeight: '600' },
   botonAceptarConfirmacion: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: 'center', backgroundColor: paleta.primaria },
+  botonAceptarDestructivo: { backgroundColor: '#dc2626' },
   textoAceptarConfirmacion: { color: colorTextoContraste(paleta.primaria), fontSize: 14, fontWeight: '700' },
   vacioContenedor: { alignItems: 'center', marginTop: 80 },
   vacioTitulo: { fontSize: 18, fontWeight: 'bold', color: paleta.textoSecundario, marginTop: 12 },

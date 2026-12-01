@@ -1,3 +1,27 @@
+export type EstadoConfirmacionCita = 'confirmada' | 'cancelada' | 'pendiente';
+
+export const opcionesEstadoConfirmacionCita: {
+  valor: EstadoConfirmacionCita;
+  etiqueta: string;
+}[] = [
+  { valor: 'confirmada', etiqueta: 'Confirmada' },
+  { valor: 'cancelada', etiqueta: 'Cancelada' },
+  { valor: 'pendiente', etiqueta: 'Pendiente de confirmación' },
+];
+
+export const obtenerEstadoConfirmacion = (cita: {
+  estadoConfirmacion?: EstadoConfirmacionCita;
+  confirmada?: boolean;
+}): EstadoConfirmacionCita => {
+  if (cita.estadoConfirmacion === 'confirmada' || cita.estadoConfirmacion === 'cancelada' || cita.estadoConfirmacion === 'pendiente') {
+    return cita.estadoConfirmacion;
+  }
+  return cita.confirmada ? 'confirmada' : 'pendiente';
+};
+
+export const etiquetaEstadoConfirmacion = (estado: EstadoConfirmacionCita) =>
+  opcionesEstadoConfirmacionCita.find(opcion => opcion.valor === estado)?.etiqueta ?? 'Pendiente de confirmación';
+
 export type EstadoCita = 'Cita próxima' | 'En curso' | 'Cita pasada';
 
 export const parsearFechaHoraLocal = (fecha: string, hora: string): Date | null => {

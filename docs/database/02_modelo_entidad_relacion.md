@@ -47,13 +47,13 @@ erDiagram
         uuid id PK
         uuid owner_id FK
         uuid patient_id FK
-        text patient_name
+        text patient_name_snapshot
         boolean patient_review_required
         date appointment_date
         time appointment_time
         text appointment_type
         text clinical_notes
-        boolean is_confirmed
+        text confirmation_status
         timestamptz created_at
         timestamptz updated_at
     }
@@ -65,9 +65,10 @@ erDiagram
 - Un perfil tiene cero o muchos pacientes y cero o muchas citas.
 - Una cita puede estar vinculada a cero o un paciente. El vinculo es nullable solo para conservar datos heredados aun no resueltos.
 - Un paciente puede tener cero o muchas citas. Al eliminar un paciente, las citas vinculadas se eliminan por FK `ON DELETE CASCADE`, acorde con el comportamiento solicitado para la app.
-- La FK compuesta `(owner_id, patient_id)` asegura que la cita y su paciente pertenezcan a la misma cuenta. Una cita sin `patient_id` conserva `patient_name` y puede marcarse para revision.
-- El nombre del paciente en la cita se mantiene como instantanea necesaria para mostrar citas heredadas; no se utiliza como clave ni como criterio automatico de integridad.
+- La FK compuesta `(owner_id, patient_id)` asegura que la cita y su paciente pertenezcan a la misma cuenta. Una cita sin `patient_id` conserva `patient_name_snapshot` y puede marcarse para revision.
+- `patient_name_snapshot` solo conserva el nombre de citas heredadas sin ficha vinculada. La vista `appointments_with_patient` muestra el nombre actual de la ficha cuando existe `patient_id`.
+- `confirmation_status` es obligatorio y se limita a `pendiente`, `confirmada` o `cancelada`; las citas canceladas no deben entrar en los recordatorios.
 
 ## No modelado como tabla
 
-Las notas son una columna de cita; la pantalla de notificaciones deriva datos de citas/pacientes; haptics, aspecto y notificaciones son preferencias del perfil. Especialidades/pronombres son listas estaticas y el tipo de cita es texto libre. No hay pacientes autenticados, documentos ni imagenes de pacientes.
+Las notas son una columna de cita; la pantalla de notificaciones deriva datos de citas/pacientes; haptics, aspecto y notificaciones son preferencias del perfil. Especialidades/pronombres son listas estaticas y el tipo de cita es texto libre. No hay pacientes autenticados, documentos ni imagenes de pacientes. El borrado de paciente o cuenta elimina en cascada las citas/notas asociadas; las citas heredadas sin paciente vinculado se conservan.

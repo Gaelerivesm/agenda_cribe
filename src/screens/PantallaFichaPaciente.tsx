@@ -8,7 +8,7 @@ import { CitasContext, Cita, formatearFecha } from '../context/CitasContext';
 import { PacientesContext, DatosPaciente, calcularEdad, diasParaCumple } from '../context/PacientesContext';
 import FormularioPaciente from '../components/Formulariopaciente';
 import AgendarCitaModal from '../components/AgendarCitaModal';
-import { iniciales, fechaCorta, marcaAhora, marcaTiempo, etiquetaRelativa, formatearTelefono10 } from '../utils/utilidades';
+import { iniciales, fechaCorta, marcaAhora, marcaTiempo, etiquetaRelativa, formatearTelefono10, normalizarNombre } from '../utils/utilidades';
 import { useAuth } from '../context/AuthContext';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { usePreventScreenCapture } from 'expo-screen-capture';
@@ -85,7 +85,14 @@ export default function PantallaFichaPaciente() {
           style: 'destructive',
           onPress: () => {
             citas
-              .filter(c => c.pacienteId === paciente.id || c.paciente.trim().toLocaleLowerCase('es') === paciente.nombre.trim().toLocaleLowerCase('es'))
+              .filter(c => {
+                if (c.pacienteId) return c.pacienteId === paciente.id;
+                if (c.pacienteRevisar) return false;
+                const coincidencias = pacientes.filter(
+                  item => normalizarNombre(item.nombre) === normalizarNombre(c.paciente)
+                );
+                return coincidencias.length === 1 && coincidencias[0].id === paciente.id;
+              })
               .forEach(c => eliminarCita(c.id));
             eliminarPaciente(paciente.id);
             router.back();

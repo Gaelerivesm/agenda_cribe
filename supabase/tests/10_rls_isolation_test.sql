@@ -1,6 +1,6 @@
 begin;
 set local search_path = public, extensions;
-select plan(32);
+select plan(36);
 
 select ok(
   not has_table_privilege('anon', 'public.patients', 'select,insert,update,delete')
@@ -36,8 +36,14 @@ select set_config('request.jwt.claim.sub', current_setting('test.owner_a'), true
 select set_config('request.jwt.claim.role', 'authenticated', true);
 set local role authenticated;
 
-select is((select count(*) from public.patients), 2::bigint, 'A solo ve sus dos pacientes');
-select is((select count(*) from public.appointments), 3::bigint, 'A solo ve sus tres citas');
+select is((select count(*) from public.patients), 3::bigint, 'A solo ve sus tres pacientes');
+select is((select count(*) from public.appointments), 4::bigint, 'A solo ve sus cuatro citas, incluidos sus estados');
+select is((select count(*) from public.appointments_with_patient), 4::bigint, 'A solo ve sus citas desde la vista protegida');
+select is(
+  (select patient_name from public.appointments_with_patient where id = '20000000-0000-4000-8000-000000000001'),
+  'Paciente Sintético Ana',
+  'la vista muestra el nombre actual del paciente vinculado'
+);
 select is((select count(*) from public.profiles), 1::bigint, 'A solo ve su perfil');
 select lives_ok(
   $$update public.profiles set full_name = 'Profesional A actualizado' where id = auth.uid()$$,
@@ -72,17 +78,17 @@ select is(
   'el borrado propio se aplico'
 );
 select lives_ok(
-  $$insert into public.appointments (id, owner_id, patient_id, patient_name, appointment_date, appointment_time) values ('30000000-0000-4000-8000-000000000001', auth.uid(), '10000000-0000-4000-8000-000000000002', 'Paciente Sintético Luis', current_date + 20, time '15:00')$$,
+  $$insert into public.appointments (id, owner_id, patient_id, appointment_date, appointment_time) values ('30000000-0000-4000-8000-000000000001', auth.uid(), '10000000-0000-4000-8000-000000000002', current_date + 20, time '15:00')$$,
   'A puede insertar una cita propia'
 );
 select lives_ok(
-  $$update public.appointments set is_confirmed = true where id = '30000000-0000-4000-8000-000000000001'$$,
-  'A puede actualizar su cita'
+  $$update public.appointments set confirmation_status = 'confirmada' where id = '30000000-0000-4000-8000-000000000001'$$,
+  'A puede actualizar el estado de su cita'
 );
 select is(
-  (select count(*) from public.appointments where id = '30000000-0000-4000-8000-000000000001' and is_confirmed),
+  (select count(*) from public.appointments where id = '30000000-0000-4000-8000-000000000001' and confirmation_status = 'confirmada'),
   1::bigint,
-  'la actualizacion propia de la cita se guardo'
+  'el nuevo estado de la cita se guardo'
 );
 select lives_ok(
   $$delete from public.appointments where id = '30000000-0000-4000-8000-000000000001'$$,
@@ -92,6 +98,18 @@ select is(
   (select count(*) from public.appointments where id = '30000000-0000-4000-8000-000000000001'),
   0::bigint,
   'el borrado propio de la cita se aplico'
+);
+select throws_ok(
+  $$update public.patients set owner_id = current_setting('test.owner_b')::uuid where id = '10000000-0000-4000-8000-000000000002'$$,
+  '42501',
+  null,
+  'A no puede reasignar su paciente a B'
+);
+select throws_ok(
+  $$update public.appointments set owner_id = current_setting('test.owner_b')::uuid where id = '20000000-0000-4000-8000-000000000002'$$,
+  '42501',
+  null,
+  'A no puede reasignar su cita a B'
 );
 
 select is(

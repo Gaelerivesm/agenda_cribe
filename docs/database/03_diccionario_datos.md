@@ -10,8 +10,8 @@ Un perfil de profesional por identidad Auth. La tabla no contiene contrasena, ha
 |---|---|---:|---|---|---|
 | `id` | `uuid` | No | Ninguno | PK; FK a `auth.users(id)` | ID Auth, por ejemplo UUID asignado por Supabase. |
 | `full_name` | `text` | No | Ninguno | CHECK no vacio | Nombre de presentacion, `Ana Ejemplo`. |
-| `username` | `text` | No | Ninguno | UNIQUE; minusc./trim; max. 3 digitos; no solo numeros | `ana.ejemplo`. |
-| `phone` | `text` | No | Ninguno | UNIQUE; 10 digitos ASCII | `5551234567`. |
+| `username` | `text` | Si | `NULL` | UNIQUE; minusc./trim; max. 3 digitos; no solo numeros | `ana.ejemplo`; puede faltar en metadata Auth. |
+| `phone` | `text` | Si | `NULL` | UNIQUE; 10 digitos ASCII | `5551234567`; puede faltar en metadata Auth. |
 | `specialty` | `text` | No | `Terapeuta / Psicólogo` | CHECK no vacio | Opcion actual de especialidad. |
 | `accent_color` | `text` | No | `rosa` | CHECK: `rosa`, `azul`, `verde`, `turquesa`, `coral`, `ambar` | Preferencia de color actual. |
 | `appearance` | `text` | No | `sistema` | CHECK: `sistema`, `claro`, `beige`, `oscuro` | Apariencia de la app. |
@@ -48,13 +48,13 @@ Una cita y sus notas. `appointment_date` y `appointment_time` representan hora c
 | `id` | `uuid` | No | `gen_random_uuid()` | PK | ID interno de la cita. |
 | `owner_id` | `uuid` | No | Ninguno | FK a `profiles(id) ON DELETE CASCADE` | Propietario de la agenda. |
 | `patient_id` | `uuid` | Si | `NULL` | FK compuesta a paciente del mismo propietario; `ON DELETE CASCADE` | Nulo unicamente si el vinculo historico no se resolvio. |
-| `patient_name` | `text` | No | Ninguno | CHECK no vacio | Nombre instantaneo para mostrar y conservar una cita heredada. |
+| `patient_name_snapshot` | `text` | Si | `NULL` | CHECK no vacio si no hay `patient_id` | Nombre conservado para citas heredadas sin paciente vinculado. Para citas vinculadas, usar `appointments_with_patient.patient_name`, que refleja el nombre actual de la ficha. |
 | `patient_review_required` | `boolean` | No | `false` | CHECK solo puede ser `true` si `patient_id IS NULL` | Indica coincidencia heredada ambigua. |
 | `appointment_date` | `date` | No | Ninguno | — | Dia local, `2026-12-10`. |
 | `appointment_time` | `time without time zone` | No | Ninguno | — | Hora local, `09:30`. |
 | `appointment_type` | `text` | No | `Terapia individual` | CHECK no vacio | Texto libre como en el formulario. |
 | `clinical_notes` | `text` | No | `''` | — | Notas de sesion; dato altamente sensible. |
-| `is_confirmed` | `boolean` | No | `false` | — | Estado de confirmacion. |
+| `confirmation_status` | `text` | No | `pendiente` | CHECK: `pendiente`, `confirmada` o `cancelada` | Estado obligatorio. Los recordatorios solo incluyen citas no canceladas que cumplan la preferencia correspondiente. |
 | `created_at` | `timestamptz` | No | `now()` | — | Alta de la cita. |
 | `updated_at` | `timestamptz` | No | `now()` | Trigger | Ultima actualizacion. |
 
@@ -62,4 +62,4 @@ Una cita y sus notas. `appointment_date` y `appointment_time` representan hora c
 
 `auth.users` mantiene el email, la identidad y la contrasena bajo Auth. La tabla de perfil contiene solo atributos de la aplicacion. No crear contrasenas mediante SQL ni insertar filas manualmente en `auth.users`. No almacenar `username` como fuente de privilegios; el unico tipo de usuario de producto es profesional propietario.
 
-Los valores de ejemplo del diccionario son ficticios. El script de datos de prueba usa dos cuentas creadas mediante Auth y busca sus UUID reales por email; no inventa UUID de identidad.
+Los valores de ejemplo del diccionario son ficticios. El script local crea dos cuentas de prueba mediante Auth y usa sus UUID reales; no inserta UUID de identidad en `auth.users`.

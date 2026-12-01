@@ -2,7 +2,7 @@
 
 ## Alcance y estado
 
-Este analisis describe el codigo que existe en AgendaCribe y propone una futura persistencia PostgreSQL/Supabase. La aplicacion sigue usando almacenamiento local. No se conecto el SDK de Supabase, no se ejecuto SQL y no se creo ni modifico una base de datos.
+Este analisis describe el codigo que existe en AgendaCribe y el esquema/migraciones preparados para PostgreSQL/Supabase. La aplicacion sigue usando almacenamiento local; no se conecto el SDK de Supabase.
 
 ## Producto
 
@@ -46,20 +46,20 @@ El unico tipo de usuario de producto identificado es el profesional propietario 
 
 ## Hallazgos, riesgos y decisiones pendientes
 
-1. **Datos locales sin identificadores compatibles.** Los IDs son cadenas locales; las tablas futuras usan UUID. No hay una migracion de `AsyncStorage` preparada ni sincronizacion entre dispositivos. Se necesitara un plan de importacion/exportacion y copia de seguridad, aprobado antes de migrar datos reales.
-2. **Vinculos de citas heredadas.** La app intenta relacionar por nombre cuando falta `pacienteId`; nombres repetidos se marcan para revision. No vincular por nombre de forma automatica en una migracion remota: revisar cada caso ambiguo. Los registros sin vinculo se conservan con un nombre de paciente de referencia.
-3. **Eliminacion de pacientes.** La FK propuesta elimina citas que tengan `patient_id` vinculado al paciente. Las citas heredadas sin FK no se pueden asociar con seguridad; deben resolverse antes de la migracion.
-4. **Inicio de sesion.** Supabase Auth administra email/contrasena; el MVP acepta tambien nombre de usuario o telefono. Decidir si se cambia a email, se habilita autenticacion telefónica con sus requisitos, o se diseña un flujo de resolucion de usuario seguro. No consultar datos privados desde un cliente anonimo para descubrir emails.
-5. **Recuperacion por pregunta secreta.** El MVP guarda una respuesta con SHA-256 y salt local. Esa respuesta no se migra; no es equivalente a una recuperacion segura de Auth. Decidir si se reemplaza por recuperacion oficial por email o se diseña y audita un servicio de recuperacion de servidor. No guardar la respuesta en claro ni permitir cambio de contrasena desde SQL cliente.
+1. **Datos locales sin identificadores compatibles.** Los IDs son cadenas locales; las tablas usan UUID. No hay una migracion de `AsyncStorage` ni sincronizacion entre dispositivos. Antes de importar datos reales se necesita un plan aprobado de importacion/exportacion y copia de seguridad.
+2. **Vinculos de citas heredadas.** No se debe vincular por nombre de forma automatica en una migracion remota. Las coincidencias ambiguas se conservan sin `patient_id` y requieren revision; las citas vinculadas muestran el nombre actual de la ficha.
+3. **Eliminacion de pacientes y cuentas.** Decidido: `ON DELETE CASCADE` elimina citas vinculadas y sus notas al borrar un paciente; eliminar una identidad Auth elimina perfil, pacientes, citas y notas. Las citas heredadas sin FK se conservan.
+4. **Inicio de sesion futuro.** Decidido: Supabase Auth usara email y contrasena. La app actual sigue aceptando email, usuario o telefono localmente mientras no se integre Auth. No consultar datos privados anonimamente para resolver emails.
+5. **Recuperacion por pregunta secreta.** La respuesta local con SHA-256 y salt no se migra. Se usara el flujo oficial de recuperacion de Auth; verificacion de correo y parametros de recuperacion remotos deben comprobarse y no cambiarse sin confirmar el estado/configuracion existente.
 6. **Foto de perfil.** Las URI locales no son archivos sincronizables. La futura migracion a Storage debe copiar los archivos con consentimiento, usar bucket privado y revisar permisos.
 7. **Tiempo y zona horaria.** La app representa la fecha y hora civil del dispositivo. El esquema conserva fecha (`date`) y hora local (`time without time zone`); definir zona horaria por profesional antes de sincronizar agendas entre regiones.
 8. **Auditoria y retencion.** No se encontro historial de cambios ni requerimiento de retencion. No se agregan tablas de auditoria por suposicion. El profesor debe confirmar si el contexto clinico requiere politicas adicionales.
 9. **Vulnerabilidades de dependencias observadas durante instalacion.** `npm audit --omit=dev` reporto tres vulnerabilidades moderadas en `minimatch` transitivo de Expo. La correccion automatica sugerida por npm rebajaria Expo a una version mayor antigua; no se aplico porque es ajeno al diseño de BD y potencialmente rompe el MVP.
 
-## Alcance recomendado para la primera version
+## Alcance de la primera version
 
-Tres tablas de aplicacion (`profiles`, `patients`, `appointments`), una FK de perfil a Auth, dos relaciones de propietario y una FK compuesta para que una cita no pueda referir a un paciente de otra cuenta. No crear tabla de notificaciones, tabla de notas, catalogos o roles sin una funcion real que lo justifique. La foto queda como Storage opcional, pendiente de integracion y aprobacion.
+Tres tablas de aplicacion (`profiles`, `patients`, `appointments`), una FK de perfil a Auth, relaciones de propietario y una FK compuesta que impide que una cita refiera a un paciente de otra cuenta. Los tres estados son `pendiente`, `confirmada` y `cancelada`. No crear una tabla de notas, catalogos o roles sin una funcion real. La foto sigue siendo URI local; el bucket privado se prepara para una posible integracion posterior.
 
-## Evidencia estatica y trabajo no ejecutado
+## Estado de validacion
 
-Se revisaron los archivos citados y la configuracion local de Supabase CLI. El CLI local `3.4.0` se instalo y `supabase init` genero `supabase/config.jsonc`. No se inicio Docker ni el stack local; no se autentico ni vinculo una cuenta; no se consulto una base remota; no se ejecutaron migraciones, fixtures ni pruebas SQL.
+Las cinco migraciones se aplicaron y verificaron en el proyecto `nutddgeraazkyymsyijn`. La suite local pasó 86/86 pruebas pgTAP; Auth, metadata/duplicados y permisos efectivos de Storage se probaron con cuentas sinteticas. El stack local se levantó excluyendo PostgREST, cuya imagen CLI `v17.1` no existe en los registros. La app no se conectó a Supabase y sigue usando AsyncStorage.

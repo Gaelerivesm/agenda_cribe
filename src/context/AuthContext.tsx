@@ -264,10 +264,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       if (error) {
         await AsyncStorage.removeItem(noImportKey);
         const limiteCorreo = error.code === 'over_email_send_rate_limit' || /email rate limit exceeded/i.test(error.message);
+        const errorGuardadoPerfil = error.code === 'unexpected_failure' && /database error saving new user/i.test(error.message);
         return {
           exito: false,
           error: limiteCorreo
             ? 'Supabase alcanzó temporalmente el límite de correos de registro. El borrado de cuentas no reinicia ese contador; espera a que se renueve o configura un SMTP personalizado. La confirmación por correo y la restricción de un solo usuario por email siguen activas.'
+            : errorGuardadoPerfil
+              ? 'No se pudo guardar el perfil. El teléfono podría estar asociado a otra cuenta; verifica ese dato y vuelve a intentarlo.'
             : error.message,
         };
       }

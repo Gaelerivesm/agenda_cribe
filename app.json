@@ -34,7 +34,8 @@
       "expo-status-bar",
       "expo-router",
       "expo-system-ui",
-      "expo-notifications"
+      "expo-notifications",
+      "expo-font"
     ]
   }
 }

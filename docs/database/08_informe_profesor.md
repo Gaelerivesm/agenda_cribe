@@ -31,7 +31,7 @@ AgendaCribe es una agenda clinica movil para profesionales de salud, construida 
 | `docs/database/05_matriz_permisos.md` | Matriz GRANT/RLS y Storage | COMPLETADO Y VERIFICADO por lectura estatica |
 | `docs/database/06_plan_pruebas.md` | Plan y resultados de pruebas funcionales y de seguridad | PG-TAP 97/97; Auth/Storage validados en ejecucion previa |
 | `docs/database/07_guia_despliegue.md` | CLI, despliegue, verificacion remota y proteccion de secretos | ACTUALIZADA; hallazgo de migracion 6 y pruebas anonimas |
-| `docs/database/08_informe_profesor.md` | Resumen, decisiones y aprobacion | ACTUALIZADO; correccion remota y flujos autenticados pendientes |
+| `docs/database/08_informe_profesor.md` | Resumen, decisiones y aprobacion | ACTUALIZADO; pruebas autenticadas parciales y aislamiento verificados |
 | `supabase/config.jsonc` | Configuracion local CLI generada; seed automatico desactivado | COMPLETADO Y VERIFICADO localmente |
 | `supabase/migrations/20261130012000_01_schema.sql` | Tablas y columnas | APLICADA Y VALIDADA |
 | `supabase/migrations/20261130012100_02_constraints_indexes.sql` | Constraints, relaciones e indices | APLICADA Y VALIDADA |
@@ -61,8 +61,8 @@ No se creo migracion `05_initial_data`: no hay datos globales requeridos para op
 - PG-TAP: `00_schema_test.sql` 27/27, `10_rls_isolation_test.sql` 36/36, `20_integrity_test.sql` 34/34; total 97/97 aprobadas.
 - Auth/Storage local: perfil ante metadata vacía, rechazo de username/teléfono duplicados, acceso propio a avatar, y denegación de ruta ajena/anon aprobados.
 - Límite local: `postgrest:v17.1` no está disponible en los registros. Las pruebas se ejecutaron con Postgres/Auth/Storage locales; PostgREST, Studio y servicios opcionales se excluyeron.
-- En remoto se verificaron tres tablas con RLS, la vista `security_invoker`, el CHECK de estados, ambas cascadas, el bucket privado y cuatro políticas Storage. Auth tenía cero usuarios.
-- No se modificaron ajustes de verificación/recuperación del Dashboard ni se probó el Storage remoto con datos; la app sigue usando AsyncStorage y no se importaron credenciales locales.
+- En remoto se verificaron tres tablas con RLS, la vista `security_invoker`, el CHECK de estados, ambas cascadas, el bucket privado y cuatro políticas Storage. Auth inicialmente no tenía usuarios.
+- La confirmación de correo se desactivó temporalmente para las pruebas; la recuperación y el Storage remoto con datos no se probaron. La app sigue usando AsyncStorage para fotos y no se importaron credenciales locales.
 - `npm audit --omit=dev` detecto tres alertas moderadas transitivas de `minimatch` en Expo. npm propone `--force` con downgrade mayor de Expo; no se ejecuto.
 - La migracion 7 figura aplicada en remoto tras la confirmacion de la persona usuaria. A registro/edito un paciente y creo una cita con nota, que luego actualizo. B vio cero pacientes/citas; consultas autenticadas directas a los IDs de A devolvieron HTTP 200 con cero filas. Borrado/limpieza no verificados; no se consultaron datos reales.
 - En GitHub, `main` (`e29c615`) es la rama predeterminada. El commit/push va a `cambios-supabase`; no hay PR abierto y el PR a `main` queda por crear.

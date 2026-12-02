@@ -50,7 +50,7 @@ Verificación posterior:
 - PostgreSQL remoto: tres tablas públicas (`profiles`, `patients`, `appointments`) con RLS; la vista `appointments_with_patient` tiene `security_invoker`.
 - Restricciones: estado de cita válido presente; FK paciente-cita y Auth-perfil con borrado en cascada.
 - Storage: bucket `profile-photos` existe y es privado; cuatro políticas de objetos están instaladas.
-- No había cuentas Auth previas; no se crearon cuentas/fixtures remotos. No se modificaron ajustes de Auth del Dashboard.
+- Inicialmente no había cuentas Auth; durante las pruebas posteriores se habilitó el registro sin confirmación temporalmente y se crearon dos cuentas sintéticas.
 
 ## Revalidacion del proyecto remoto
 

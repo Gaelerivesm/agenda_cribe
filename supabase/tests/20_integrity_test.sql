@@ -1,6 +1,6 @@
 begin;
 set local search_path = public, extensions;
-select plan(23);
+select plan(34);
 
 select ok(
   exists (select 1 from public.profiles where username = 'test_profesional_a'),
@@ -71,6 +71,62 @@ select throws_ok(
   '23514',
   null,
   'rechaza un estado de cita fuera del catalogo permitido'
+);
+
+select lives_ok(
+  $$insert into public.appointments (id, owner_id, patient_name_snapshot, appointment_date, appointment_time) select '20000000-0000-4000-8000-000000000006', id, 'Cita sin cobro', current_date + 17, time '13:00' from public.profiles where username = 'test_profesional_a'$$,
+  'acepta una cita sin cobro con valores predeterminados'
+);
+select ok(
+  (select payment_status = 'sin_cobro' and fee_amount_cents is null and paid_at is null from public.appointments where id = '20000000-0000-4000-8000-000000000006'),
+  'el estado predeterminado sin cobro no registra importe ni fecha de pago'
+);
+select lives_ok(
+  $$insert into public.appointments (id, owner_id, patient_name_snapshot, appointment_date, appointment_time, fee_amount_cents, payment_status) select '20000000-0000-4000-8000-000000000007', id, 'Cita pendiente de pago', current_date + 17, time '14:00', 12500, 'pendiente' from public.profiles where username = 'test_profesional_a'$$,
+  'acepta una cita con importe positivo pendiente de pago'
+);
+select lives_ok(
+  $$insert into public.appointments (id, owner_id, patient_name_snapshot, appointment_date, appointment_time, fee_amount_cents, payment_status, paid_at) select '20000000-0000-4000-8000-000000000008', id, 'Cita pagada', current_date + 17, time '15:00', 12500, 'pagada', now() from public.profiles where username = 'test_profesional_a'$$,
+  'acepta una cita pagada con importe positivo y fecha de pago'
+);
+select ok(
+  exists (select 1 from public.appointments_with_patient where id = '20000000-0000-4000-8000-000000000008' and fee_amount_cents = 12500 and payment_status = 'pagada' and paid_at is not null),
+  'la vista de citas expone los datos de pago'
+);
+select is(
+  (select notify_unpaid_appointments from public.profiles where username = 'test_profesional_a'),
+  true,
+  'la preferencia de recordatorios de cobro conserva su valor predeterminado'
+);
+select throws_ok(
+  $$insert into public.appointments (owner_id, patient_name_snapshot, appointment_date, appointment_time, fee_amount_cents) select id, 'Importe cero', current_date + 18, time '10:00', 0 from public.profiles where username = 'test_profesional_a'$$,
+  '23514',
+  null,
+  'rechaza un importe de cobro no positivo'
+);
+select throws_ok(
+  $$insert into public.appointments (owner_id, patient_name_snapshot, appointment_date, appointment_time, payment_status) select id, 'Pago pendiente sin importe', current_date + 18, time '11:00', 'pendiente' from public.profiles where username = 'test_profesional_a'$$,
+  '23514',
+  null,
+  'rechaza un cobro pendiente sin importe'
+);
+select throws_ok(
+  $$insert into public.appointments (owner_id, patient_name_snapshot, appointment_date, appointment_time, fee_amount_cents, payment_status) select id, 'Pago sin fecha', current_date + 18, time '12:00', 12500, 'pagada' from public.profiles where username = 'test_profesional_a'$$,
+  '23514',
+  null,
+  'rechaza un cobro pagado sin fecha de pago'
+);
+select throws_ok(
+  $$insert into public.appointments (owner_id, patient_name_snapshot, appointment_date, appointment_time, payment_status, paid_at) select id, 'Pago sin importe', current_date + 18, time '12:30', 'pagada', now() from public.profiles where username = 'test_profesional_a'$$,
+  '23514',
+  null,
+  'rechaza un cobro pagado sin importe'
+);
+select throws_ok(
+  $$insert into public.appointments (owner_id, patient_name_snapshot, appointment_date, appointment_time, payment_status) select id, 'Estado de cobro invalido', current_date + 18, time '13:00', 'desconocido' from public.profiles where username = 'test_profesional_a'$$,
+  '23514',
+  null,
+  'rechaza un estado de cobro fuera del catalogo permitido'
 );
 
 select is(

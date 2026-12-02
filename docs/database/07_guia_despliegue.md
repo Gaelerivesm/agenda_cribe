@@ -12,8 +12,8 @@
 | Inicializacion | `npx supabase init` genero `supabase/config.jsonc`. No se cambio a TOML porque el CLI actual crea JSONC y Supabase soporta ambos formatos. |
 | Docker | `29.10.1`, accesible y ejecutandose. |
 | Proyecto remoto | `nutddgeraazkyymsyijn`, `Gaelerivesm's Project`, ACTIVE_HEALTHY, `us-east-2`, PostgreSQL `17.12.0.002`; CLI autenticada. |
-| Base local | Migraciones reiniciadas y aplicadas desde cero. Para probar Auth/Storage se inició la pila excluyendo PostgREST y otros servicios no requeridos. |
-| Aplicacion | No se agrego `@supabase/supabase-js` ni se integro Supabase al MVP. |
+| Base local | Se aplicaron las siete migraciones; la septima corrige una restriccion de cobro. Para probar Auth/Storage se inició la pila excluyendo PostgREST y otros servicios no requeridos. |
+| Aplicacion | `@supabase/supabase-js` integrado; lint y TypeScript pasan. Login/registro, creacion/edicion de paciente, creacion de cita y edicion de notas se probaron en web contra Supabase. |
 | Secretos | No se encontraron archivos `.env*`. `.gitignore` ahora ignora `.env` y `.env.*`, excepto plantillas `*.example`. No guardar secretos en plantillas. |
 
 La configuracion local usa PostgreSQL mayor `17` por valor inicial del CLI. La documentacion oficial indica que debe coincidir con la version remota; verificar antes de iniciar un stack local. `project_id = "agenda_cribe"` identifica el proyecto local CLI y **no** es la referencia de un proyecto remoto.
@@ -38,19 +38,29 @@ Las migraciones se recrearon localmente y pasaron los tests:
    npx supabase test db
    ```
 
-Resultado: 86/86 pgTAP; Auth/metadata/duplicados y Storage privado aprobados con cuentas ficticias.
+Resultado historico: 86/86 pgTAP; Auth/metadata/duplicados y Storage privado aprobados con cuentas ficticias. La suite actual paso 97/97 pgTAP tras agregar las reglas de cobro. En esta ronda no se pudo repetir el helper Auth/Storage porque PostgREST estaba excluido y la consulta de perfil respondio HTTP 503.
 
-## Despliegue remoto aplicado y verificado
+## Historial de despliegue remoto
 
-El proyecto remoto esperado se confirmó en `projects list` y se enlazó mediante `npx supabase link --project-ref nutddgeraazkyymsyijn`. Antes del despliegue, `migration list --remote` no mostró migraciones remotas, la consulta de inventario no encontró tablas `public`, usuarios Auth ni buckets, y el dry-run enumeró las cinco migraciones, sin seeds ni roles. Se aplicaron con `npx supabase db push --remote --yes`.
+El proyecto remoto esperado se confirmó en `projects list` y se enlazó mediante `npx supabase link --project-ref nutddgeraazkyymsyijn`. En el despliegue inicial, `migration list --remote` no mostró migraciones remotas y el dry-run enumeró las cinco primeras migraciones, sin seeds ni roles. Se aplicaron con `npx supabase db push --remote --yes`.
 
 Verificación posterior:
 
-- `npx supabase migration list --remote`: las cinco versiones `20261130012000`, `20261130012100`, `20261130012200`, `20261130012300` y `20261201000100` aparecen en local y remoto.
+- En el despliegue inicial, `npx supabase migration list --remote` confirmó las primeras cinco versiones.
 - PostgreSQL remoto: tres tablas públicas (`profiles`, `patients`, `appointments`) con RLS; la vista `appointments_with_patient` tiene `security_invoker`.
 - Restricciones: estado de cita válido presente; FK paciente-cita y Auth-perfil con borrado en cascada.
 - Storage: bucket `profile-photos` existe y es privado; cuatro políticas de objetos están instaladas.
 - No había cuentas Auth previas; no se crearon cuentas/fixtures remotos. No se modificaron ajustes de Auth del Dashboard.
+
+## Revalidacion del proyecto remoto
+
+El usuario confirmo `nutddgeraazkyymsyijn` como destino. La migracion 6 se recupero desde el historial remoto; pgTAP reprodujo que su CHECK de pagos permite un importe nulo para `pendiente`/`pagada`, y la migracion 7 corrige la restriccion. La persona usuaria confirmo que la 7 se aplico en remoto y el historial se verifico con siete versiones.
+
+El `.env` esta presente en el worktree e ignorado por Git; sus valores no se imprimieron ni compartieron, y solo se cargaron en proceso para el cliente. El preview web de Expo SDK 58 cargo las pantallas de login y registro. La documentacion versionada de Expo indica que Notifications y ScreenCapture solo soportan Android/iOS; se agregaron guardas de plataforma para que el preview web no invoque esas APIs nativas. `npx expo-doctor` paso 20/20.
+
+Tras desactivar temporalmente la confirmacion de correo, se registraron dos cuentas sinteticas desde la UI. A creo/edito un paciente y creo una cita con notas; B vio cero pacientes/citas y lecturas autenticadas directas de los IDs de A devolvieron HTTP 200 con cero filas. Borrado/limpieza no verificados; no se consultaron datos reales.
+
+Una consulta remota de tamanos de tablas fallo con `DbConfigConnectTempRoleError` / `password authentication failed` para el usuario temporal `cli_login_postgres`; la CLI requiere `SUPABASE_DB_PASSWORD`, que no esta configurada correctamente en este entorno. No pedir ni pegar esa contrasena en el chat.
 
 ## Usuarios de prueba
 
@@ -58,7 +68,8 @@ Verificación posterior:
 
 ## Llaves y variables
 
-- La app Expo lee `EXPO_PUBLIC_SUPABASE_URL` y `EXPO_PUBLIC_SUPABASE_ANON_KEY` de `.env` en la raiz. `.env` debe permanecer ignorado por Git; la llave anon es publicable y RLS sigue siendo obligatoria.
+- La app Expo lee `EXPO_PUBLIC_SUPABASE_URL` y `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` de `.env` en la raiz. `.env` debe permanecer ignorado por Git; la llave publicable puede incluirse en la app y RLS sigue siendo obligatoria. `EXPO_PUBLIC_SUPABASE_ANON_KEY` se acepta temporalmente como compatibilidad con instalaciones anteriores; no uses `service_role` ni una llave `sb_secret_` en el cliente.
+- Crea `.env` localmente con la URL del proyecto confirmado (`https://<project-ref>.supabase.co`) y su llave `sb_publishable_...`; no compartas ni guardes la llave `sb_secret_...` en el cliente.
 - La llave `service_role`, claves secretas y contrasena PostgreSQL son solo para entornos administrativos confiables; no incluirlas en la app movil, logs, screenshots, scripts versionados ni chat.
 - El cliente móvil (`src/services/supabase.ts`) conserva la sesión Auth en AsyncStorage y desactiva la detección de sesión por URL. No usar una llave `service_role` en Expo.
 - Auth usa correo y contraseña. El registro puede quedar esperando confirmación de correo, según la configuración Auth del proyecto; la app solo abre la agenda cuando Supabase entrega una sesión.

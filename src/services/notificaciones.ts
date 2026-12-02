@@ -1,20 +1,24 @@
 import * as Notifications from 'expo-notifications';
+import { Platform } from 'react-native';
 import { Cita } from '../context/CitasContext';
 import { Paciente } from '../context/PacientesContext';
 import { obtenerEstadoConfirmacion } from '../utils/citas';
 
 const PREFIJO = 'agenda-cribe:';
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
-});
+if (Platform.OS !== 'web') {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    }),
+  });
+}
 
 export async function solicitarPermisoNotificaciones(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
   if (Notifications.getPermissionsAsync) {
     const actual = await Notifications.getPermissionsAsync();
     if (actual.granted) return true;
@@ -48,6 +52,7 @@ interface PreferenciasNotificaciones {
 }
 
 export async function sincronizarNotificaciones(citas: Cita[], pacientes: Paciente[], preferencias: PreferenciasNotificaciones = {}) {
+  if (Platform.OS === 'web') return { programadas: 0, omitidas: 0, permiso: false };
   if (preferencias.activas === false) {
     await cancelarNotificacionesAgenda();
     return { programadas: 0, omitidas: 0, permiso: true };
@@ -148,6 +153,7 @@ export async function sincronizarNotificaciones(citas: Cita[], pacientes: Pacien
 }
 
 export async function cancelarNotificacionesAgenda() {
+  if (Platform.OS === 'web') return;
   const programadas = await Notifications.getAllScheduledNotificationsAsync();
   const propias = programadas.filter((item: any) => String(item.content.data?.agendaKey ?? '').startsWith(PREFIJO));
   await Promise.all(propias.map((item: any) => Notifications.cancelScheduledNotificationAsync(item.identifier)));

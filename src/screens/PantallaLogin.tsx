@@ -12,7 +12,7 @@ import {
   useColorScheme,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { usePreventScreenCapture } from 'expo-screen-capture';
+import * as ScreenCapture from 'expo-screen-capture';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import LogoPsicologia from '../components/LogoCribe';
@@ -26,7 +26,6 @@ import { formatearTelefono10, validarCorreo } from '../utils/utilidades';
 type ModoPantalla = 'login' | 'registro' | 'recuperar_solicitar';
 
 export default function PantallaLogin() {
-  usePreventScreenCapture();
   const insets = useSafeAreaInsets();
   const esquemaSistema = useColorScheme();
   const paleta = useMemo(() => obtenerPaleta('rosa', esquemaSistema === 'dark'), [esquemaSistema]);
@@ -54,6 +53,18 @@ export default function PantallaLogin() {
   const [mostrarConfirmarPassRegistro, setMostrarConfirmarPassRegistro] = useState(false);
   // Recuperación por correo de Supabase Auth
   const [identificadorRecuperar, setIdentificadorRecuperar] = useState('');
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    void ScreenCapture.preventScreenCaptureAsync('login').catch(error => {
+      console.warn('No se pudo proteger la pantalla de inicio de sesión', error);
+    });
+    return () => {
+      void ScreenCapture.allowScreenCaptureAsync('login').catch(error => {
+        console.warn('No se pudo liberar la protección de la pantalla de inicio de sesión', error);
+      });
+    };
+  }, []);
 
   const reglasPassword = [
     { texto: 'Al menos 8 caracteres', cumple: passwordRegistro.length >= 8 },

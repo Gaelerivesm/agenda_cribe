@@ -1,6 +1,6 @@
 import TouchableHaptico from '../components/TouchableHaptico';
 import React, { useCallback, useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, AppState, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,13 +10,15 @@ import { obtenerPaleta, colorTextoContraste } from '../theme/tema';
 
 export default function PantallaSeguridad() {
   const insets = useSafeAreaInsets();
-  const { usuarioActual, cambiarPassword, verificarPasswordActual } = useAuth();
+  const { usuarioActual, cambiarPassword, verificarPasswordActual, proteccionCaptura, actualizarProteccionCaptura } = useAuth();
   const paleta = obtenerPaleta(usuarioActual?.paleta, usuarioActual?.modoOscuro);
   const styles = useMemo(() => crearStyles(paleta), [paleta]);
   const [password, setPassword] = useState('');
   const [nuevaPassword, setNuevaPassword] = useState('');
   const [confirmacion, setConfirmacion] = useState('');
   const [desbloqueado, setDesbloqueado] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const [aviso, setAviso] = useState('');
   const [mostrarPasswordActual, setMostrarPasswordActual] = useState(false);
   const [mostrarNuevaPassword, setMostrarNuevaPassword] = useState(false);
   const [mostrarConfirmacion, setMostrarConfirmacion] = useState(false);
@@ -28,8 +30,21 @@ export default function PantallaSeguridad() {
   ];
 
   React.useEffect(() => {
+    if (Platform.OS === 'web') return;
     void ScreenCapture.preventScreenCaptureAsync('seguridad');
     return () => { void ScreenCapture.allowScreenCaptureAsync('seguridad'); };
+  }, []);
+
+  React.useEffect(() => {
+    const suscripcion = AppState.addEventListener('change', estado => {
+      if (estado !== 'active') {
+        setDesbloqueado(false);
+        setPassword('');
+        setNuevaPassword('');
+        setConfirmacion('');
+      }
+    });
+    return () => suscripcion.remove();
   }, []);
 
   useFocusEffect(useCallback(() => {
@@ -38,19 +53,42 @@ export default function PantallaSeguridad() {
       setPassword('');
       setNuevaPassword('');
       setConfirmacion('');
+      setAviso('');
     }, 0);
     return () => clearTimeout(timer);
   }, []));
 
   const autenticar = async () => {
+    if (ocupado) return;
+    setOcupado(true);
+    setAviso('');
     try {
       if (!await verificarPasswordActual(password)) {
+        setAviso('Contraseña incorrecta. Escribe tu contraseña actual para continuar.');
         Alert.alert('Contraseña incorrecta', 'Escribe tu contraseña actual para continuar.');
         return;
       }
       setDesbloqueado(true);
     } catch (error) {
+      setAviso('No se pudo verificar la contraseña. Comprueba tu conexión.');
       Alert.alert('No se pudo verificar', error instanceof Error ? error.message : 'Comprueba tu conexión e inténtalo de nuevo.');
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const cambiarProteccion = async (activa: boolean) => {
+    if (!desbloqueado || ocupado || Platform.OS === 'web') return;
+    setOcupado(true);
+    try {
+      const guardado = await actualizarProteccionCaptura(password, activa);
+      setAviso(guardado ? 'Preferencia de privacidad guardada.' : 'No se pudo guardar. Verifica tu contraseña y conexión.');
+    } catch {
+      setAviso('No se pudo guardar. Comprueba tu conexión e inténtalo de nuevo.');
+    } finally {
+      setOcupado(false);
+      setDesbloqueado(false);
+      setPassword('');
     }
   };
 
@@ -75,12 +113,13 @@ export default function PantallaSeguridad() {
   return (
     <View style={[styles.contenedor, { paddingTop: insets.top + 10 }]}>
       <View style={styles.encabezado}>
-        <TouchableHaptico style={styles.botonIcono} onPress={() => router.back()}><Ionicons name="chevron-back" size={24} color={paleta.texto} /></TouchableHaptico>
-        <Text style={styles.titulo}>Seguridad y contraseña</Text>
+        <TouchableHaptico style={styles.botonIcono} onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/perfil')}><Ionicons name="chevron-back" size={24} color={paleta.texto} /></TouchableHaptico>
+        <Text style={styles.titulo}>Seguridad y privacidad</Text>
         <View style={styles.botonIcono} />
       </View>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          {aviso ? <Text accessibilityRole="alert" style={styles.descripcion}>{aviso}</Text> : null}
           {!desbloqueado ? (
             <View style={styles.tarjeta}>
               <Ionicons name="shield-checkmark-outline" size={40} color={paleta.primaria} />
@@ -93,12 +132,21 @@ export default function PantallaSeguridad() {
                   <Ionicons name={mostrarPasswordActual ? 'eye-off-outline' : 'eye-outline'} size={20} color={paleta.textoSecundario} />
                 </TouchableHaptico>
               </View>
-              <TouchableHaptico style={styles.botonPrimario} onPress={() => { void autenticar(); }}>
-                <Text style={styles.textoPrimario}>Continuar</Text>
+              <TouchableHaptico style={styles.botonPrimario} disabled={ocupado} onPress={() => { void autenticar(); }}>
+                <Text style={styles.textoPrimario}>{ocupado ? 'Verificando…' : 'Continuar'}</Text>
               </TouchableHaptico>
             </View>
           ) : (
             <>
+              <View style={styles.tarjeta}>
+                <Text style={styles.subtitulo}>Privacidad de pantalla</Text>
+                <Text style={styles.descripcion}>Protege las fichas y notas de pacientes frente a capturas y grabaciones en dispositivos compatibles. Las pantallas de contraseña mantienen su protección.</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <Text style={[styles.label, { flex: 1 }]}>Bloquear capturas y grabaciones</Text>
+                  <Switch accessibilityLabel="Bloquear capturas y grabaciones" value={proteccionCaptura} disabled={ocupado || Platform.OS === 'web'} onValueChange={activa => { void cambiarProteccion(activa); }} />
+                </View>
+                {Platform.OS === 'web' ? <Text style={styles.descripcion}>Esta protección está disponible en la app móvil, no en el navegador.</Text> : null}
+              </View>
               <View style={styles.tarjeta}>
                 <Text style={styles.subtitulo}>Cambiar contraseña</Text>
                 <Text style={styles.label}>Nueva contraseña</Text>

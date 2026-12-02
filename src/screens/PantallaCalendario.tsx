@@ -8,6 +8,7 @@ import { CitasContext, Cita, formatearFecha } from '../context/CitasContext';
 import AgendarCitaModal from '../components/AgendarCitaModal';
 import FormularioPaciente from '../components/Formulariopaciente';
 import BotonAccionesRapidas from '../components/BotonAccionesRapidas';
+import { TutorialObjetivo } from '../context/TutorialContext';
 import { PacientesContext } from '../context/PacientesContext';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { useAuth } from '../context/AuthContext';
@@ -458,7 +459,7 @@ export default function PantallaCalendario() {
   return (
     <View style={[styles.contenedor, { paddingTop: insets.top + 10 }]}>
       {/* Encabezado: TU AGENDA / Noviembre 2026 */}
-      <View style={styles.encabezadoPrincipal}>
+      <TutorialObjetivo id="calendario"><View style={styles.encabezadoPrincipal}>
         <View>
           <Text style={styles.etiquetaSuperior}>TU AGENDA</Text>
           <View style={styles.filaTituloNavegacion}>
@@ -491,6 +492,7 @@ export default function PantallaCalendario() {
         </View>
       </View>
 
+      </TutorialObjetivo>
       <Animated.View style={[styles.flex, transVista.estilo]}>
         {vistaActiva === 'Semana' ? renderSemana() : (
           <View style={styles.flex} {...panGeneral.panHandlers}>

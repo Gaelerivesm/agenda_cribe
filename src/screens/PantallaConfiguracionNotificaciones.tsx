@@ -1,6 +1,6 @@
 import TouchableHaptico from '../components/TouchableHaptico';
 import React, { useContext, useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +12,12 @@ import { solicitarPermisoNotificaciones, sincronizarNotificaciones } from '../se
 import { reproducirHaptico } from '../utils/retroalimentacion';
 
 export default function PantallaConfiguracionNotificaciones() {
+  const { usuarioActual } = useAuth();
+  if (!usuarioActual) return null;
+  return <ConfiguracionNotificaciones key={usuarioActual.id} />;
+}
+
+function ConfiguracionNotificaciones() {
   const insets = useSafeAreaInsets();
   const { usuarioActual, actualizarPreferenciasNotificaciones } = useAuth();
   const citas = useContext(CitasContext);
@@ -22,17 +28,21 @@ export default function PantallaConfiguracionNotificaciones() {
   const [citasHoy, setCitasHoy] = useState(usuarioActual?.notificarCitasHoy ?? true);
   const [porConfirmar, setPorConfirmar] = useState(usuarioActual?.notificarPorConfirmar ?? true);
   const [cumpleanos, setCumpleanos] = useState(usuarioActual?.notificarCumpleanos ?? true);
+  const [aviso, setAviso] = useState('');
 
   const guardar = async () => {
-    if (activas) {
+    setAviso('');
+    if (activas && Platform.OS !== 'web') {
       const permitido = await solicitarPermisoNotificaciones();
       if (!permitido) {
+        setAviso('Activa las notificaciones en los ajustes del teléfono para guardar estas preferencias.');
         Alert.alert('Permiso necesario', 'Activa las notificaciones en los ajustes del teléfono.');
         return;
       }
     }
     const guardado = await actualizarPreferenciasNotificaciones({ activas, citasHoy, porConfirmar, cumpleanos });
     if (!guardado) {
+      setAviso('No se pudieron guardar las preferencias.');
       Alert.alert('No se guardó', 'No se pudieron guardar las preferencias.');
       return;
     }
@@ -41,6 +51,7 @@ export default function PantallaConfiguracionNotificaciones() {
         activas, citasHoy, porConfirmar, cumpleanos,
       });
     }
+    setAviso(Platform.OS === 'web' && activas ? 'Preferencias guardadas. Los avisos del sistema están disponibles en la app móvil.' : 'Preferencias guardadas.');
     Alert.alert('Preferencias guardadas', activas ? 'Las notificaciones se actualizaron.' : 'Las notificaciones quedaron desactivadas.');
   };
 
@@ -58,11 +69,12 @@ export default function PantallaConfiguracionNotificaciones() {
   return (
     <View style={[styles.contenedor, { paddingTop: insets.top + 10 }]}>
       <View style={styles.encabezado}>
-        <TouchableHaptico style={styles.botonIcono} onPress={() => router.back()}><Ionicons name="chevron-back" size={24} color={paleta.texto} /></TouchableHaptico>
+        <TouchableHaptico style={styles.botonIcono} onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/perfil')}><Ionicons name="chevron-back" size={24} color={paleta.texto} /></TouchableHaptico>
         <Text style={styles.titulo}>Notificaciones</Text>
         <View style={styles.botonIcono} />
       </View>
       <ScrollView contentContainerStyle={styles.scroll}>
+        {aviso ? <Text accessibilityRole="alert" style={{ color: paleta.texto, marginBottom: 12 }}>{aviso}</Text> : null}
         <View style={styles.tarjeta}>
           {opcion('notifications-outline', 'Activar notificaciones', 'Permite recordatorios dentro de la aplicación y del sistema', activas, setActivas)}
           {opcion('time-outline', 'Citas de hoy', 'Recordatorios para las citas programadas hoy', citasHoy, setCitasHoy)}

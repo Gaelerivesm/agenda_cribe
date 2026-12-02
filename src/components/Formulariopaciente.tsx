@@ -1,4 +1,5 @@
 import TouchableHaptico from './TouchableHaptico';
+import { useBloquearSwipe } from '../context/BloqueoSwipeContext';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TextInput, Modal, ScrollView, Pressable,
@@ -81,6 +82,7 @@ function FormularioContenido({
   }, [correo, fechaNacimiento, nombre, onGuardar, pronombres, telefono]);
 
   const intentarCerrar = useCallback(() => {
+    if (mostrarSelector) { setMostrarSelector(false); return; }
     if (!hayCambios) {
       onCerrar();
       return;
@@ -105,7 +107,7 @@ function FormularioContenido({
         },
       ]
     );
-  }, [guardar, hayCambios, onCerrar]);
+  }, [guardar, hayCambios, onCerrar, mostrarSelector]);
 
   useEffect(() => {
     registrarIntentarCerrar(intentarCerrar);
@@ -120,7 +122,7 @@ function FormularioContenido({
   }, [intentarCerrar]);
 
   return (
-    <Pressable style={styles.contenedor} onPress={Keyboard.dismiss}>
+    <View style={styles.contenedor}>
       <ScrollView
         contentContainerStyle={styles.scrollContenido}
         keyboardShouldPersistTaps="handled"
@@ -161,7 +163,7 @@ function FormularioContenido({
           <View style={styles.filaFecha}>
             <TouchableHaptico
               style={[styles.input, styles.campoFecha, mostrarSelector && styles.campoActivo]}
-              onPress={() => setMostrarSelector(!mostrarSelector)}
+              onPress={() => { Keyboard.dismiss(); setMostrarSelector(!mostrarSelector); }}
             >
               <Ionicons name="gift-outline" size={18} color={paleta.primaria} />
               <Text style={fechaNacimiento ? styles.textoFecha : styles.textoPlaceholder}>
@@ -175,16 +177,6 @@ function FormularioContenido({
             ) : null}
           </View>
 
-          {mostrarSelector ? (
-            <SelectorCalendario
-              value={fechaNacimiento}
-              onChange={valor => { setFechaNacimiento(valor); setMostrarSelector(false); }}
-              onCancel={() => setMostrarSelector(false)}
-              maximumDate={new Date()}
-              initialDate={new Date(2000, 0, 1)}
-              paleta={paleta}
-            />
-          ) : null}
 
           <Text style={styles.label}>Teléfono (10 dígitos)</Text>
           <TextInput
@@ -212,11 +204,20 @@ function FormularioContenido({
             <Text style={styles.textoGuardar}>Guardar paciente</Text>
           </TouchableHaptico>
       </ScrollView>
-    </Pressable>
+      {mostrarSelector ? (
+        <View style={{ ...StyleSheet.absoluteFill, zIndex: 20, padding: 16, justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.4)' }}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setMostrarSelector(false)} />
+          <View style={{ width: '100%', maxWidth: 360, alignSelf: 'center' }}>
+          <SelectorCalendario value={fechaNacimiento} onChange={valor => { setFechaNacimiento(valor); setMostrarSelector(false); }} onCancel={() => setMostrarSelector(false)} maximumDate={new Date()} initialDate={new Date(2000, 0, 1)} paleta={paleta} />
+          </View>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
 export default function FormularioPaciente({ visible, paciente, onCerrar, onGuardar }: Props) {
+  useBloquearSwipe(visible);
   const { usuarioActual } = useAuth();
   const paleta = obtenerPaleta(usuarioActual?.paleta, usuarioActual?.modoOscuro);
   const styles = useMemo(() => crearStyles(paleta), [paleta]);

@@ -46,11 +46,21 @@ interface PerfilDB {
   notify_birthdays: boolean;
 }
 
+export type FotoPerfilInput = string | {
+  uri: string;
+  base64?: string | null;
+  mimeType?: string | null;
+};
+
 interface AuthContextType {
+  proteccionCaptura: boolean;
+  actualizarProteccionCaptura: (passwordActual: string, activa: boolean) => Promise<boolean>;
   usuarioActual: Usuario | null;
   estaAutenticado: boolean;
   cargandoAuth: boolean;
   errorAuth: string | null;
+  errorSesion: string | null;
+  reintentarSesion: () => Promise<void>;
   iniciarSesion: (correo: string, password: string) => Promise<ResultadoAuth>;
   registrarse: (nombre: string, usuario: string, correo: string, telefono: string, password: string, especialidad?: string) => Promise<ResultadoAuth>;
   cerrarSesion: () => Promise<void>;
@@ -62,15 +72,73 @@ interface AuthContextType {
   actualizarPreferenciasNotificaciones: (preferencias: { activas: boolean; citasHoy: boolean; porConfirmar: boolean; cumpleanos: boolean }) => Promise<boolean>;
   actualizarPaleta: (paleta: string) => Promise<boolean>;
   actualizarApariencia: (apariencia: Apariencia) => Promise<boolean>;
-  actualizarFotoPerfil: (fotoPerfil: string | null) => Promise<boolean>;
+  actualizarFotoPerfil: (fotoPerfil: FotoPerfilInput | null) => Promise<boolean>;
 }
 
+const BUCKET_FOTOS = 'profile-photos';
+const LIMITE_FOTO_BYTES = 5 * 1024 * 1024;
 const CLAVE_FOTO = 'agenda_cribe_foto_perfil_v1:';
 const CLAVE_CUENTAS_LOCAL = 'agenda_cribe_cuentas_v2';
 const PREFIJO_PREGUNTA_LOCAL = 'agenda_cribe_pregunta_seguridad_v1:';
 const columnasPerfil = 'id,full_name,username,phone,specialty,accent_color,appearance,haptic_feedback,notifications_enabled,notify_today_appointments,notify_unconfirmed_appointments,notify_birthdays';
 const coloresValidos = new Set(['rosa', 'azul', 'verde', 'turquesa', 'coral', 'ambar']);
 const CAMPOS_PREGUNTA_LOCAL = ['preguntaSeguridad', 'respuestaSeguridad', 'respuestaSalt', 'respuestaHash'];
+
+const decodificarBase64 = (base64: string): Uint8Array => {
+  const limpio = base64.replace(/^data:[^;]+;base64,/, '').replace(/\s/g, '');
+  const binario = atob(limpio);
+  const bytes = new Uint8Array(binario.length);
+  for (let i = 0; i < binario.length; i += 1) {
+    bytes[i] = binario.charCodeAt(i);
+  }
+  return bytes;
+};
+
+const normalizarMimeFoto = (mime?: string | null, uri?: string): string => {
+  const limpio = mime?.trim().toLowerCase();
+  if (limpio === 'image/png' || limpio === 'image/webp' || limpio === 'image/jpeg') return limpio;
+  if (limpio === 'image/jpg') return 'image/jpeg';
+  const ref = uri?.toLowerCase() ?? '';
+  if (ref.startsWith('data:image/png') || ref.endsWith('.png')) return 'image/png';
+  if (ref.startsWith('data:image/webp') || ref.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
+};
+
+const leerBytesFoto = async (foto: FotoPerfilInput): Promise<{ bytes: Uint8Array; contentType: string }> => {
+  const uri = typeof foto === 'string' ? foto : foto.uri;
+  const base64 = typeof foto === 'string' ? undefined : foto.base64;
+  const mime = typeof foto === 'string' ? undefined : foto.mimeType;
+
+  if (base64) {
+    return { bytes: decodificarBase64(base64), contentType: normalizarMimeFoto(mime, uri) };
+  }
+  const dataUriMatch = /^data:([^;,]+);base64,(.+)$/i.exec(uri);
+  if (dataUriMatch) {
+    return { bytes: decodificarBase64(dataUriMatch[2]), contentType: normalizarMimeFoto(mime ?? dataUriMatch[1], uri) };
+  }
+  const respuesta = await fetch(uri);
+  if (!respuesta.ok) throw new Error('No se pudo leer la imagen seleccionada.');
+  const buffer = await respuesta.arrayBuffer();
+  return {
+    bytes: new Uint8Array(buffer),
+    contentType: normalizarMimeFoto(mime ?? respuesta.headers.get('content-type'), uri),
+  };
+};
+
+const obtenerFotoPerfilRemota = async (userId: string): Promise<string | undefined> => {
+  const { data: lista, error: errorLista } = await supabase.storage.from(BUCKET_FOTOS).list(userId, { limit: 10 });
+  if (errorLista) {
+    console.warn('No se pudo consultar la foto de perfil en Storage', errorLista);
+    return undefined;
+  }
+  if (!lista?.some(item => item.name === 'avatar')) return undefined;
+  const { data, error } = await supabase.storage.from(BUCKET_FOTOS).createSignedUrl(`${userId}/avatar`, 3600);
+  if (error) {
+    console.warn('No se pudo obtener la URL firmada de la foto de perfil', error);
+    return undefined;
+  }
+  return data.signedUrl;
+};
 
 const eliminarDatosPreguntaLocal = async () => {
   const keys = await AsyncStorage.getAllKeys();
@@ -126,6 +194,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [usuarioActual, setUsuarioActual] = useState<Usuario | null>(null);
   const [cargandoAuth, setCargandoAuth] = useState(true);
   const [errorAuth, setErrorAuth] = useState<string | null>(null);
+  const [errorSesion, setErrorSesion] = useState<string | null>(null);
+  const [proteccionCaptura, setProteccionCaptura] = useState(true);
   const hidrataciones = useRef(new Map<string, Promise<Usuario>>());
 
   const usuarioVisible = useMemo(() => {
@@ -151,9 +221,31 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         throw new Error('La sesión guardada ya no corresponde a una cuenta activa. Inicia sesión o crea una cuenta nueva.');
       }
       if (error) throw new Error(`No se pudo cargar el perfil remoto: ${error.message}`);
-      const fotoPerfil = await AsyncStorage.getItem(`${CLAVE_FOTO}${authUserId}`) ?? undefined;
+      let fotoPerfil = await obtenerFotoPerfilRemota(authUserId);
+      if (!fotoPerfil) {
+        const fotoLocal = await AsyncStorage.getItem(`${CLAVE_FOTO}${authUserId}`);
+        if (fotoLocal) {
+          try {
+            const { bytes, contentType } = await leerBytesFoto(fotoLocal);
+            if (bytes.byteLength > 0 && bytes.byteLength <= LIMITE_FOTO_BYTES) {
+              const { error: errorSubida } = await supabase.storage.from(BUCKET_FOTOS).upload(`${authUserId}/avatar`, bytes, { contentType, upsert: true });
+              if (!errorSubida) {
+                await AsyncStorage.removeItem(`${CLAVE_FOTO}${authUserId}`);
+                fotoPerfil = await obtenerFotoPerfilRemota(authUserId);
+              }
+            }
+          } catch {
+            fotoPerfil = undefined;
+          }
+        }
+      }
       const usuario = aUsuario(data as PerfilDB, email, fotoPerfil);
+      const { data: authData, error: errorUsuario } = await supabase.auth.getUser();
+      if (errorUsuario || authData.user?.id !== authUserId) throw new Error('No se pudo verificar la configuración de privacidad.');
+      setProteccionCaptura(authData.user.user_metadata.proteccion_captura !== false);
       setUsuarioActual(usuario);
+      setErrorSesion(null);
+      setErrorAuth(null);
       return usuario;
     })();
     hidrataciones.current.set(authUserId, trabajo);
@@ -164,50 +256,63 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   }, []);
 
-  useEffect(() => {
-    let activo = true;
-    let suscripcion: { unsubscribe: () => void } | undefined;
-    const iniciar = async () => {
+  const reintentarSesion = useCallback(async () => {
+      setCargandoAuth(true);
+      let sesionGuardada = false;
       try {
         await eliminarDatosPreguntaLocal();
         verificarConfiguracionSupabase();
         const { data, error } = await supabase.auth.getSession();
         if (error) throw error;
+        sesionGuardada = Boolean(data.session);
         if (data.session?.user.email) {
           await hidratarSesion(data.session.user.id, data.session.user.email);
+        } else {
+          setUsuarioActual(null);
         }
-        if (!activo) return;
-        const listener = supabase.auth.onAuthStateChange((evento, session) => {
+        setErrorSesion(null);
+        setErrorAuth(null);
+      } catch (error) {
+        const mensaje = error instanceof Error ? error.message : 'No se pudo restaurar la sesión.';
+        setErrorAuth(mensaje);
+        // Una sesión guardada sin perfil sincronizado no representa una agenda vacía.
+        setErrorSesion(sesionGuardada ? mensaje : null);
+        console.error('No se pudo restaurar la sesión de Supabase', error);
+        setUsuarioActual(null);
+      } finally {
+        setCargandoAuth(false);
+      }
+  }, [hidratarSesion]);
+
+  useEffect(() => {
+    let activo = true;
+    // Mantener la suscripción incluso si la restauración inicial falla por la red.
+    const listener = supabase.auth.onAuthStateChange((evento, session) => {
           if (evento === 'INITIAL_SESSION') return;
           setTimeout(() => {
             if (!activo) return;
             if (evento === 'SIGNED_OUT' || !session) {
               setUsuarioActual(null);
+              setErrorSesion(null);
+              setErrorAuth(null);
               return;
             }
             if (session.user.email) {
               void hidratarSesion(session.user.id, session.user.email).catch(error => {
                 setErrorAuth(error instanceof Error ? error.message : 'No se pudo cargar el perfil remoto.');
+                setErrorSesion(error instanceof Error ? error.message : 'No se pudo cargar el perfil remoto.');
                 console.error('No se pudo sincronizar el perfil autenticado', error);
               });
             }
           }, 0);
         });
-        suscripcion = listener.data.subscription;
-      } catch (error) {
-        if (activo) setErrorAuth(error instanceof Error ? error.message : 'No se pudo restaurar la sesión.');
-        console.error('No se pudo restaurar la sesión de Supabase', error);
-        if (activo) setUsuarioActual(null);
-      } finally {
-        if (activo) setCargandoAuth(false);
-      }
-    };
-    void iniciar();
+    const inicio = setTimeout(() => { void reintentarSesion(); }, 0);
     return () => {
       activo = false;
-      suscripcion?.unsubscribe();
+      clearTimeout(inicio);
+      listener.data.subscription.unsubscribe();
     };
-  }, [hidratarSesion]);
+  }, [hidratarSesion, reintentarSesion]);
 
   const iniciarSesion = useCallback(async (correo: string, password: string): Promise<ResultadoAuth> => {
     if (!correo.trim() || !password) return { exito: false, error: 'Ingresa tu correo electrónico y contraseña.' };
@@ -258,19 +363,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         email,
         password,
         options: {
-          data: { full_name: nombre.trim(), username: user, phone, specialty: especialidad?.trim() || 'Terapeuta / Psicólogo' },
+          data: { full_name: nombre.trim(), username: user, phone, specialty: especialidad?.trim() || 'Terapeuta / Psicólogo', tutorial_pendiente: true },
         },
       });
       if (error) {
         await AsyncStorage.removeItem(noImportKey);
         const limiteCorreo = error.code === 'over_email_send_rate_limit' || /email rate limit exceeded/i.test(error.message);
-        const errorGuardadoPerfil = error.code === 'unexpected_failure' && /database error saving new user/i.test(error.message);
+        const errorGuardadoPerfil = /database error saving new user/i.test(error.message);
         return {
           exito: false,
           error: limiteCorreo
             ? 'Supabase alcanzó temporalmente el límite de correos de registro. El borrado de cuentas no reinicia ese contador; espera a que se renueve o configura un SMTP personalizado. La confirmación por correo y la restricción de un solo usuario por email siguen activas.'
             : errorGuardadoPerfil
-              ? 'No se pudo guardar el perfil. El teléfono podría estar asociado a otra cuenta; verifica ese dato y vuelve a intentarlo.'
+              ? 'No se pudo guardar el perfil. El teléfono o el usuario podrían estar asociados a otra cuenta; verifica esos datos y vuelve a intentarlo.'
             : error.message,
         };
       }
@@ -314,6 +419,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     if (!await verificarPasswordActual(passwordActual)) return { exito: false, error: 'La contraseña actual es incorrecta.' };
     const { error } = await supabase.auth.updateUser({ password: nuevaPassword });
     return error ? { exito: false, error: error.message } : { exito: true };
+  }, [verificarPasswordActual]);
+
+  const actualizarProteccionCaptura = useCallback(async (passwordActual: string, activa: boolean) => {
+    if (!await verificarPasswordActual(passwordActual)) return false;
+    const { error } = await supabase.auth.updateUser({ data: { proteccion_captura: activa } });
+    if (error) return false;
+    setProteccionCaptura(activa);
+    return true;
   }, [verificarPasswordActual]);
 
   const actualizarPerfil = useCallback(async (nombre: string, especialidad?: string, correo?: string, telefono?: string) => {
@@ -389,25 +502,58 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const actualizarApariencia = useCallback(async (apariencia: Apariencia) =>
     actualizarCampoPerfil('appearance', apariencia), [actualizarCampoPerfil]);
 
-  const actualizarFotoPerfil = useCallback(async (fotoPerfil: string | null) => {
+  const actualizarFotoPerfil = useCallback(async (fotoPerfil: FotoPerfilInput | null) => {
     if (!usuarioActual) return false;
+    const ruta = `${usuarioActual.id}/avatar`;
+    const key = `${CLAVE_FOTO}${usuarioActual.id}`;
     try {
-      const key = `${CLAVE_FOTO}${usuarioActual.id}`;
-      if (fotoPerfil) await AsyncStorage.setItem(key, fotoPerfil);
-      else await AsyncStorage.removeItem(key);
-      setUsuarioActual(actual => actual ? { ...actual, fotoPerfil: fotoPerfil ?? undefined } : actual);
+      if (!fotoPerfil) {
+        const { error } = await supabase.storage.from(BUCKET_FOTOS).remove([ruta]);
+        if (error) {
+          console.error('No se pudo eliminar la foto de perfil en Supabase Storage', error);
+          return false;
+        }
+        await AsyncStorage.removeItem(key);
+        setUsuarioActual(actual => actual ? { ...actual, fotoPerfil: undefined } : actual);
+        return true;
+      }
+
+      const { bytes, contentType } = await leerBytesFoto(fotoPerfil);
+      if (bytes.byteLength === 0 || bytes.byteLength > LIMITE_FOTO_BYTES) {
+        console.error('La imagen seleccionada está vacía o excede el límite de 5 MB.');
+        return false;
+      }
+
+      const { error: errorSubida } = await supabase.storage.from(BUCKET_FOTOS).upload(ruta, bytes, { contentType, upsert: true });
+      if (errorSubida) {
+        console.error('No se pudo subir la foto de perfil a Supabase Storage', errorSubida);
+        return false;
+      }
+
+      const { data: urlData, error: errorUrl } = await supabase.storage.from(BUCKET_FOTOS).createSignedUrl(ruta, 3600);
+      if (errorUrl || !urlData?.signedUrl) {
+        console.error('No se pudo obtener la URL firmada de la foto de perfil', errorUrl);
+        return false;
+      }
+
+      await AsyncStorage.removeItem(key);
+      setUsuarioActual(actual => actual ? { ...actual, fotoPerfil: urlData.signedUrl } : actual);
       return true;
     } catch (error) {
-      console.error('No se pudo guardar la foto de perfil local', error);
+      console.error('No se pudo sincronizar la foto de perfil en Supabase Storage', error);
       return false;
     }
   }, [usuarioActual]);
 
   const valor = useMemo(() => ({
+    proteccionCaptura,
+    actualizarProteccionCaptura,
     usuarioActual: usuarioVisible,
     estaAutenticado: Boolean(usuarioActual),
     cargandoAuth,
     errorAuth,
+    errorSesion,
+    reintentarSesion,
     iniciarSesion,
     registrarse,
     cerrarSesion,
@@ -421,7 +567,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     actualizarApariencia,
     actualizarFotoPerfil,
   }), [
-    usuarioVisible, usuarioActual, cargandoAuth, errorAuth, iniciarSesion, registrarse, cerrarSesion,
+    proteccionCaptura, actualizarProteccionCaptura, usuarioVisible, usuarioActual, cargandoAuth, errorAuth, errorSesion, reintentarSesion, iniciarSesion, registrarse, cerrarSesion,
     solicitarRestablecimiento, cambiarPassword, verificarPasswordActual, actualizarIntensidadHaptica,
     actualizarPerfil, actualizarPreferenciasNotificaciones, actualizarPaleta, actualizarApariencia, actualizarFotoPerfil,
   ]);

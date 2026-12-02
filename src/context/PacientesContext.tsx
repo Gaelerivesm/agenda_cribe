@@ -87,6 +87,7 @@ export const PacientesProvider = ({ children }: { children: ReactNode }) => {
       })));
       setUsuarioDatosId(id);
     } catch (error) {
+      if (token !== cargaToken.current) return;
       const mensaje = error instanceof Error ? error.message : 'No se pudieron cargar los pacientes.';
       setErrorCarga(mensaje);
       throw error;
@@ -104,7 +105,17 @@ export const PacientesProvider = ({ children }: { children: ReactNode }) => {
     let activo = true;
     if (!usuarioId) {
       cargaToken.current += 1;
-      return () => { activo = false; };
+      const timer = setTimeout(() => {
+        if (!activo) return;
+        setPacientes([]);
+        setUsuarioDatosId(null);
+        setErrorCarga(null);
+        setCargando(false);
+      }, 0);
+      return () => {
+        activo = false;
+        clearTimeout(timer);
+      };
     }
     const timer = setTimeout(() => {
       void cargarPacientes(usuarioId).catch(error => {

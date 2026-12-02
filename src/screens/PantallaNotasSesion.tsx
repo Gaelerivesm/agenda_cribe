@@ -12,7 +12,6 @@ import { fechaLarga, iniciales, normalizarNombre } from '../utils/utilidades';
 import { useAuth } from '../context/AuthContext';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { PacientesContext } from '../context/PacientesContext';
-import { usePreventScreenCapture } from 'expo-screen-capture';
 import { etiquetaEstadoConfirmacion, obtenerEstadoConfirmacion } from '../utils/citas';
 
 interface EditorProps {
@@ -23,7 +22,6 @@ interface EditorProps {
 }
 
 function EditorNotasSesion({ cita, modoInicial, paleta, styles }: EditorProps) {
-  usePreventScreenCapture();
   const context = useContext(CitasContext);
   const pacientesContext = useContext(PacientesContext);
   if (!context) throw new Error('CitasContext no está disponible');
@@ -146,12 +144,16 @@ export default function PantallaNotasSesion() {
   const { citas } = context;
 
   const cita = citas.find(c => c.id === route.citaId);
+  const volver = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)/pacientes');
+  };
 
   if (!cita) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: paleta.fondo }}>
         <Text>Esta cita ya no existe.</Text>
-        <TouchableHaptico onPress={() => router.back()}><Text style={{ color: paleta.primaria, marginTop: 12 }}>Volver</Text></TouchableHaptico>
+        <TouchableHaptico onPress={volver}><Text style={{ color: paleta.primaria, marginTop: 12 }}>Volver</Text></TouchableHaptico>
       </View>
     );
   }
@@ -159,7 +161,7 @@ export default function PantallaNotasSesion() {
   return (
     <View style={[styles.contenedor, { paddingTop: insets.top + 10 }]}>
       <View style={styles.encabezado}>
-        <TouchableHaptico style={styles.botonAtras} onPress={() => router.back()}>
+        <TouchableHaptico style={styles.botonAtras} onPress={volver}>
           <Ionicons name="chevron-back" size={24} color={paleta.texto} />
         </TouchableHaptico>
         <Text style={styles.titulo}>Notas de sesión</Text>

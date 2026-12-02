@@ -8,16 +8,16 @@ import { CitasContext, Cita, formatearFecha } from '../context/CitasContext';
 import { PacientesContext, DatosPaciente, calcularEdad, diasParaCumple } from '../context/PacientesContext';
 import FormularioPaciente from '../components/Formulariopaciente';
 import AgendarCitaModal from '../components/AgendarCitaModal';
+import ConfirmarModal from '../components/ConfirmarModal';
 import { iniciales, fechaCorta, marcaAhora, marcaTiempo, etiquetaRelativa, formatearTelefono10, normalizarNombre } from '../utils/utilidades';
 import { useAuth } from '../context/AuthContext';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
-import { usePreventScreenCapture } from 'expo-screen-capture';
+import { obtenerEstadoConfirmacion } from '../utils/citas';
 import * as Clipboard from 'expo-clipboard';
 import MinijuegoTetris from '../components/MinijuegoTetris';
 import { ID_PACIENTE_EASTER_EGG } from '../utils/easterEggs';
 
 export default function PantallaFichaPaciente() {
-  usePreventScreenCapture();
   const route = useLocalSearchParams<{ pacienteId: string }>();
   const insets = useSafeAreaInsets();
   const { usuarioActual } = useAuth();
@@ -32,8 +32,13 @@ export default function PantallaFichaPaciente() {
 
   const [modalVisible, setModalVisible] = useState(false);
   const [modalCitaVisible, setModalCitaVisible] = useState(false);
+  const [confirmarEliminarVisible, setConfirmarEliminarVisible] = useState(false);
 
   const paciente = pacientes.find(p => p.id === route.pacienteId);
+  const volver = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)/pacientes');
+  };
 
   const { proximas, historial } = useMemo(() => {
     if (!paciente) return { proximas: [] as Cita[], historial: [] as Cita[] };
@@ -42,20 +47,20 @@ export default function PantallaFichaPaciente() {
       .filter(c => c.pacienteId === paciente.id)
       .sort((a, b) => marcaTiempo(a.fecha, a.hora).localeCompare(marcaTiempo(b.fecha, b.hora)));
     return {
-      proximas: suyas.filter(c => marcaTiempo(c.fecha, c.hora) >= ahora),
-      historial: suyas.filter(c => marcaTiempo(c.fecha, c.hora) < ahora).reverse().slice(0, 10),
+      proximas: suyas.filter(c => marcaTiempo(c.fecha, c.hora) >= ahora && obtenerEstadoConfirmacion(c) !== 'cancelada'),
+      historial: suyas.filter(c => marcaTiempo(c.fecha, c.hora) < ahora || obtenerEstadoConfirmacion(c) === 'cancelada').reverse().slice(0, 10),
     };
   }, [citas, paciente]);
 
   if (route.pacienteId === ID_PACIENTE_EASTER_EGG) {
-    return <MinijuegoTetris paleta={paleta} onSalir={() => router.back()} />;
+    return <MinijuegoTetris paleta={paleta} onSalir={volver} />;
   }
 
   if (!paciente) {
     return (
       <View style={[styles.contenedor, styles.centrado, { paddingTop: insets.top }]}>
         <Text style={styles.vacio}>Este paciente ya no existe.</Text>
-        <TouchableHaptico style={styles.botonPrimario} onPress={() => router.back()}>
+        <TouchableHaptico style={styles.botonPrimario} onPress={volver}>
           <Text style={styles.textoPrimario}>Volver</Text>
         </TouchableHaptico>
       </View>
@@ -76,30 +81,22 @@ export default function PantallaFichaPaciente() {
   };
 
   const confirmarEliminar = () => {
-    Alert.alert(
-      'Eliminar paciente',
-      `¿Eliminar permanentemente a ${paciente.nombre}? También se eliminarán todas sus citas y notas de sesión. Esta acción no se puede deshacer.`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Eliminar',
-          style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              const citasHeredadasSinVinculo = citas.filter(c => {
-                if (c.pacienteId || c.pacienteRevisar) return false;
-                const coincidencias = pacientes.filter(item => normalizarNombre(item.nombre) === normalizarNombre(c.paciente));
-                return coincidencias.length === 1 && coincidencias[0].id === paciente.id;
-              });
-              await Promise.all(citasHeredadasSinVinculo.map(cita => eliminarCita(cita.id)));
-              await eliminarPaciente(paciente.id);
-              await recargarCitas();
-              router.back();
-            })().catch(error => Alert.alert('No se pudo eliminar', error instanceof Error ? error.message : 'Inténtalo de nuevo.'));
-          },
-        },
-      ]
-    );
+    setConfirmarEliminarVisible(true);
+  };
+
+  const ejecutarEliminar = () => {
+    setConfirmarEliminarVisible(false);
+    void (async () => {
+      const citasHeredadasSinVinculo = citas.filter(c => {
+        if (c.pacienteId || c.pacienteRevisar) return false;
+        const coincidencias = pacientes.filter(item => normalizarNombre(item.nombre) === normalizarNombre(c.paciente));
+        return coincidencias.length === 1 && coincidencias[0].id === paciente.id;
+      });
+      await Promise.all(citasHeredadasSinVinculo.map(cita => eliminarCita(cita.id)));
+      await eliminarPaciente(paciente.id);
+      await recargarCitas();
+      volver();
+    })().catch(error => Alert.alert('No se pudo eliminar', error instanceof Error ? error.message : 'Inténtalo de nuevo.'));
   };
 
   const copiarTelefono = async () => {
@@ -146,7 +143,7 @@ export default function PantallaFichaPaciente() {
     <View style={[styles.contenedor, { paddingTop: insets.top + 10 }]}>
       {/* Cabecera con volver y editar */}
       <View style={styles.encabezado}>
-        <TouchableHaptico style={styles.botonIcono} onPress={() => router.back()}>
+        <TouchableHaptico style={styles.botonIcono} onPress={volver}>
           <Ionicons name="chevron-back" size={24} color={paleta.texto} />
         </TouchableHaptico>
         <Text style={styles.titulo}>Perfil del paciente</Text>
@@ -282,6 +279,15 @@ export default function PantallaFichaPaciente() {
         fechaInicial={formatearFecha(new Date())}
         pacienteInicial={paciente.nombre}
         onCerrar={() => setModalCitaVisible(false)}
+      />
+      <ConfirmarModal
+        visible={confirmarEliminarVisible}
+        titulo="Eliminar paciente"
+        mensaje={`¿Eliminar permanentemente a ${paciente.nombre}? También se eliminarán todas sus citas y notas de sesión. Esta acción no se puede deshacer.`}
+        textoConfirmar="Eliminar"
+        destructivo
+        onCancelar={() => setConfirmarEliminarVisible(false)}
+        onConfirmar={ejecutarEliminar}
       />
     </View>
   );

@@ -17,7 +17,7 @@ export default function ModalCambioPassword({ visible, onCerrar }: Props) {
   const [confirmacion, setConfirmacion] = useState('');
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || Platform.OS === 'web') return;
     void ScreenCapture.preventScreenCaptureAsync('cambio-password');
     if (Platform.OS === 'ios') void ScreenCapture.enableAppSwitcherProtectionAsync(0.8);
     return () => {

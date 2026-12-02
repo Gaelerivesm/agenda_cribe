@@ -1,31 +1,32 @@
-    # AgendaCribe
+# AgendaCribe
 
-Proyecto de aplicacion movil para gestion medica
+Aplicación móvil para profesionales de la salud: pacientes, citas, notas de sesión, notificaciones y control del estado de pagos. Construida con Expo SDK 58, React Native, TypeScript y Supabase.
 
-#OBJETIVO DEL PROYECTO
-Desarrollar una aplicacion movil intuitiva dirigida a profesionales de la salud, el programa debera permitir administrar citas, redactar notas de sesion, llevar el control de expedientes de pacientes y revisar notificaciones desde el celular, todo esto con el fin de mejorar la organizacion y productividad en la practica clinica diaria.
+## Ejecutar
 
-Buscamos que el programa sea facil de usar desde cualquier dispositivo movil, asegurando que la informacion del paciente y la agenda esten siempre accesibles y actualizadas mediante una navegacion rapida por pestañas.
+1. Instalar Node.js y npm. La verificación del proyecto se realizó con Node `24.22.0`.
+2. Clonar el repositorio y ejecutar `npm ci` desde su carpeta.
+3. Crear `.env` local con `EXPO_PUBLIC_SUPABASE_URL` y `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` del proyecto Supabase. No agregar claves administrativas; `.env` está ignorado por Git.
+4. Ejecutar `npx expo start` y abrir con un entorno móvil compatible con el SDK. Para web: `npx expo start --web`.
 
-#INTEGRANTES
-1. QA - Victor Leonardo Cruz Torres
-2. SEGURIDAD - Gael Manuel Erives Mejia
-3. PROGRAMADOR - Erick Garcia Lopez
-4. PROGRAMADOR - Emiliano Armendariz
+Las funciones de captura de pantalla, notificaciones del sistema y háptica requieren comprobación en dispositivo móvil. El tutorial se muestra tras el registro y puede repetirse desde Perfil. Los pagos se registran manualmente; la app no procesa transacciones bancarias.
 
-#PASOS PARA INSTALAR Y EJECUTAR EL PROGRAMA
+## Verificar
 
-1. Instalar Node.js.
-Descargar e instalar Node.js en su version 18 o superior.
-2. Obtener el proyecto.
-Tener la carpeta con los archivos del proyecto (agenda_cribe) guardada en tu computadora.
-3. Abrir la consola.
-Abrir la aplicacion con el "Simbolo de windows" y luego escribir "cmd" o usar la terminal de tu sistema.
-4. Ir a la carpeta del proyecto.
-Usar el comando cd seguido de la ruta de la carpeta del proyecto.
-5. Instalar las dependencias.
-Escribir el comando npm install y presionar Enter para que se descarguen todas las configuraciones necesarias.
-6. Ejecutar el programa.
-Escribir npx expo start para levantar el servidor local del proyecto.
-7. Abrir la aplicacion en el celular.
-Descargar la aplicacion Expo Go en tu dispositivo movil y escanear el codigo QR que aparece en la consola para empezar a usar la agenda.
+```sh
+npx tsc --noEmit
+npx eslint .
+npx expo-doctor
+npx supabase test db
+```
+
+La última orden requiere el stack local de Supabase y los fixtures indicados en la documentación. No ejecutar resets ni cargar fixtures sobre el proyecto remoto.
+
+La evidencia, los flujos probados, la limpieza de cuentas sintéticas y los límites de las pruebas están en [el informe de verificación](docs/database/08_informe_profesor.md). Las migraciones y la guía de despliegue están en [docs/database](docs/database/07_guia_despliegue.md).
+
+## Integrantes
+
+- QA: Victor Leonardo Cruz Torres
+- Seguridad: Gael Manuel Erives Mejia
+- Programador: Erick Garcia Lopez
+- Programador: Emiliano Armendariz

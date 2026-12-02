@@ -34,7 +34,20 @@ export default function PantallaLogin() {
 
   const [modo, setModo] = useState<ModoPantalla>('login');
   const [creandoCuenta, setCreandoCuenta] = useState(false);
+  const [mensajeEstado, setMensajeEstado] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null);
   const registroEnCurso = useRef(false);
+
+  const cambiarModo = (nuevoModo: ModoPantalla) => {
+    setMensajeEstado(null);
+    setModo(nuevoModo);
+  };
+
+  const mostrarError = (titulo: string, texto: string) => {
+    setMensajeEstado({ tipo: 'error', texto });
+    Alert.alert(titulo, texto);
+  };
+
+  const avisoVisible = mensajeEstado ?? (errorAuth ? { tipo: 'error' as const, texto: errorAuth } : null);
 
   // Campos Login
   const [identificadorLogin, setIdentificadorLogin] = useState('');
@@ -79,14 +92,15 @@ export default function PantallaLogin() {
 
   // Manejar Login
   const manejarEntrar = async () => {
+    setMensajeEstado(null);
     if (!identificadorLogin.trim() || !passwordLogin) {
-      Alert.alert('Faltan datos', 'Ingresa tu correo electrónico y contraseña.');
+      mostrarError('Faltan datos', 'Ingresa tu correo electrónico y contraseña.');
       return;
     }
 
     const resultado = await iniciarSesion(identificadorLogin, passwordLogin);
     if (!resultado.exito) {
-      Alert.alert('Error de acceso', resultado.error || 'Credenciales inválidas');
+      mostrarError('Error de acceso', resultado.error || 'Credenciales inválidas');
     } else {
       router.replace('/(tabs)');
     }
@@ -95,6 +109,7 @@ export default function PantallaLogin() {
   // Manejar Registro
   const manejarCrearCuenta = async () => {
     if (registroEnCurso.current) return;
+    setMensajeEstado(null);
     if (
       !nombreRegistro.trim() ||
       !usuarioRegistro.trim() ||
@@ -102,34 +117,34 @@ export default function PantallaLogin() {
       !telefonoRegistro.trim() ||
       !passwordRegistro.trim()
     ) {
-      Alert.alert('Faltan campos', 'Por favor completa los campos obligatorios del registro.');
+      mostrarError('Faltan campos', 'Por favor completa los campos obligatorios del registro.');
       return;
     }
 
     const validacionUsuario = validarNombreUsuario(usuarioRegistro);
     if (!validacionUsuario.valido) {
-      Alert.alert('Usuario inválido', validacionUsuario.error);
+      mostrarError('Usuario inválido', validacionUsuario.error ?? 'Revisa el nombre de usuario.');
       return;
     }
 
     const validacionCorreo = validarCorreo(correoRegistro);
     if (!validacionCorreo.valido) {
-      Alert.alert('Correo inválido', validacionCorreo.error);
+      mostrarError('Correo inválido', validacionCorreo.error ?? 'Revisa el correo electrónico.');
       return;
     }
 
     if (!/^\d{10}$/.test(telefonoRegistro.replace(/\D/g, ''))) {
-      Alert.alert('Teléfono inválido', 'Ingresa un número de teléfono de exactamente 10 dígitos.');
+      mostrarError('Teléfono inválido', 'Ingresa un número de teléfono de exactamente 10 dígitos.');
       return;
     }
 
     if (!validarPassword(passwordRegistro)) {
-      Alert.alert('Contraseña débil', 'Usa al menos 8 caracteres, un número, una mayúscula y un símbolo.');
+      mostrarError('Contraseña débil', 'Usa al menos 8 caracteres, un número, una mayúscula y un símbolo.');
       return;
     }
 
     if (passwordRegistro !== confirmarPassRegistro) {
-      Alert.alert('No coincide', 'Las contraseñas ingresadas no son iguales.');
+      mostrarError('No coincide', 'Las contraseñas ingresadas no son iguales.');
       return;
     }
 
@@ -145,10 +160,12 @@ export default function PantallaLogin() {
         especialidadRegistro || 'Terapeuta / Psicólogo',
       );
       if (!res.exito) {
-        Alert.alert('No se pudo registrar', res.error || 'Error al crear la cuenta');
+        mostrarError('No se pudo registrar', res.error || 'Error al crear la cuenta');
       } else {
         if (res.requiereConfirmacion) {
-          Alert.alert('Confirma tu correo', `Enviamos un enlace de confirmación a ${correoRegistro}. Inicia sesión después de confirmar tu cuenta.`);
+          const msg = `Enviamos un enlace de confirmación a ${correoRegistro}. Inicia sesión después de confirmar tu cuenta.`;
+          setMensajeEstado({ tipo: 'info', texto: msg });
+          Alert.alert('Confirma tu correo', msg);
           setModo('login');
           setIdentificadorLogin(correoRegistro);
           return;
@@ -174,16 +191,19 @@ export default function PantallaLogin() {
   };
 
   const manejarRestablecimiento = async () => {
+    setMensajeEstado(null);
     if (!identificadorRecuperar.trim()) {
-      Alert.alert('Dato requerido', 'Escribe el correo electrónico de tu cuenta.');
+      mostrarError('Dato requerido', 'Escribe el correo electrónico de tu cuenta.');
       return;
     }
     const res = await solicitarRestablecimiento(identificadorRecuperar);
     if (!res.exito) {
-      Alert.alert('No se pudo enviar el correo', res.error || 'Inténtalo de nuevo.');
+      mostrarError('No se pudo enviar el correo', res.error || 'Inténtalo de nuevo.');
       return;
     }
-    Alert.alert('Revisa tu correo', 'Si existe una cuenta con ese correo, recibirás instrucciones para restablecer la contraseña.');
+    const msg = 'Si existe una cuenta con ese correo, recibirás instrucciones para restablecer la contraseña.';
+    setMensajeEstado({ tipo: 'info', texto: msg });
+    Alert.alert('Revisa tu correo', msg);
     setModo('login');
     setIdentificadorLogin(identificadorRecuperar);
     setIdentificadorRecuperar('');
@@ -210,6 +230,22 @@ export default function PantallaLogin() {
           <Text style={styles.nombreApp}>CRIBE</Text>
           <Text style={styles.subtituloApp}>Agenda para Profesionales</Text>
         </View>
+
+        {avisoVisible ? (
+          <View
+            accessibilityRole="alert"
+            style={[styles.bannerAviso, avisoVisible.tipo === 'error' ? styles.bannerError : styles.bannerInfo]}
+          >
+            <Ionicons
+              name={avisoVisible.tipo === 'error' ? 'alert-circle-outline' : 'information-circle-outline'}
+              size={18}
+              color={avisoVisible.tipo === 'error' ? '#b91c1c' : paleta.primaria}
+            />
+            <Text style={[styles.textoAviso, avisoVisible.tipo === 'error' ? styles.textoAvisoError : styles.textoAvisoInfo]}>
+              {avisoVisible.texto}
+            </Text>
+          </View>
+        ) : null}
 
         {/* ============================================================== */}
         {/* MODO 1: INICIAR SESIÓN */}
@@ -255,7 +291,7 @@ export default function PantallaLogin() {
             </View>
 
             <TouchableHaptico
-              onPress={() => setModo('recuperar_solicitar')}
+              onPress={() => cambiarModo('recuperar_solicitar')}
               style={styles.olvideBoton}
             >
               <Text style={styles.textoOlvide}>¿Olvidaste tu contraseña?</Text>
@@ -266,7 +302,7 @@ export default function PantallaLogin() {
 
             <View style={styles.filaPie}>
               <Text style={styles.textoPie}>¿No tienes cuenta? </Text>
-              <TouchableHaptico onPress={() => setModo('registro')}>
+              <TouchableHaptico onPress={() => cambiarModo('registro')}>
                 <Text style={styles.enlacePie}>Crear cuenta</Text>
               </TouchableHaptico>
             </View>
@@ -404,7 +440,7 @@ export default function PantallaLogin() {
 
             <View style={styles.filaPie}>
               <Text style={styles.textoPie}>¿Ya tienes cuenta? </Text>
-              <TouchableHaptico onPress={() => setModo('login')}>
+              <TouchableHaptico onPress={() => cambiarModo('login')}>
                 <Text style={styles.enlacePie}>Iniciar sesión</Text>
               </TouchableHaptico>
             </View>
@@ -437,7 +473,7 @@ export default function PantallaLogin() {
             <TouchableHaptico style={styles.botonPrincipal} onPress={manejarRestablecimiento}>
               <Text style={styles.textoBotonPrincipal}>Enviar enlace de recuperación</Text>
             </TouchableHaptico>
-            <TouchableHaptico style={styles.botonSecundarioTexto} onPress={() => setModo('login')}>
+            <TouchableHaptico style={styles.botonSecundarioTexto} onPress={() => cambiarModo('login')}>
               <Text style={styles.textoBotonSecundario}>Volver al inicio de sesión</Text>
             </TouchableHaptico>
           </View>
@@ -601,6 +637,36 @@ const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.cre
     fontSize: 14,
     color: paleta.textoSecundario,
     fontWeight: '600',
+  },
+  bannerAviso: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 16,
+  },
+  bannerError: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+  },
+  bannerInfo: {
+    backgroundColor: paleta.suave,
+    borderColor: paleta.borde,
+  },
+  textoAviso: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  textoAvisoError: {
+    color: '#991B1B',
+  },
+  textoAvisoInfo: {
+    color: paleta.texto,
   },
   bannerCodigo: {
     backgroundColor: paleta.suave,

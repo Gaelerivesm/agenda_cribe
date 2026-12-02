@@ -58,9 +58,9 @@ El usuario confirmo `nutddgeraazkyymsyijn` como destino. La migracion 6 se recup
 
 El `.env` esta presente en el worktree e ignorado por Git; sus valores no se imprimieron ni compartieron, y solo se cargaron en proceso para el cliente. El preview web de Expo SDK 58 cargo las pantallas de login y registro. La documentacion versionada de Expo indica que Notifications y ScreenCapture solo soportan Android/iOS; se agregaron guardas de plataforma para que el preview web no invoque esas APIs nativas. `npx expo-doctor` paso 20/20.
 
-Tras desactivar temporalmente la confirmacion de correo, se registraron dos cuentas sinteticas desde la UI. A creo/edito un paciente y creo una cita con notas; B vio cero pacientes/citas y lecturas autenticadas directas de los IDs de A devolvieron HTTP 200 con cero filas. Borrado/limpieza no verificados; no se consultaron datos reales.
+Tras desactivar temporalmente la confirmacion de correo, se registraron dos cuentas sinteticas desde la UI. A creó/editó un paciente y una cita con notas; B vio cero pacientes/citas y sus consultas a los IDs de A devolvieron HTTP 200 sin filas. El 2 de diciembre de 2026 también se verificaron Storage remoto, pagos, cortes de conexión con recuperación y cascadas. Se eliminaron tres cuentas sintéticas y sus datos, preservando a Erick y otras tres cuentas; véase 08_informe_profesor.md.
 
-Una consulta remota de tamanos de tablas fallo con `DbConfigConnectTempRoleError` / `password authentication failed` para el usuario temporal `cli_login_postgres`; la CLI requiere `SUPABASE_DB_PASSWORD`, que no esta configurada correctamente en este entorno. No pedir ni pegar esa contrasena en el chat.
+En una ejecución anterior, una consulta remota de tamaños de tablas falló con `DbConfigConnectTempRoleError` / `password authentication failed` para el usuario temporal `cli_login_postgres`; la CLI requiere `SUPABASE_DB_PASSWORD`, que no esta configurada correctamente en este entorno. No pedir ni pegar esa contrasena en el chat.
 
 ## Usuarios de prueba
 
@@ -75,7 +75,7 @@ Una consulta remota de tamanos de tablas fallo con `DbConfigConnectTempRoleError
 - Auth usa correo y contraseña. El registro puede quedar esperando confirmación de correo, según la configuración Auth del proyecto; la app solo abre la agenda cuando Supabase entrega una sesión.
 - Al primer inicio de sesión de una cuenta local con el mismo correo, sus pacientes y citas/notas se importan de forma idempotente. Las altas nuevas de Supabase no importan registros locales de pruebas, aunque coincida el correo. Las claves antiguas compartidas solo se usan si su marcador local identifica explícitamente esa cuenta; los datos sin propietario conocido se dejan intactos y no se importan. Un plan local guarda UUID estables para reintentar importaciones parciales; no se importan hashes ni respuestas de seguridad.
 - Perfiles, pacientes, citas y notas de sesión se leen y escriben en Supabase. Las notas permanecen en `appointments.clinical_notes`; las citas vinculadas se leen desde `appointments_with_patient`, y las escrituras usan `appointments`.
-- AsyncStorage continúa únicamente para persistir la sesión Auth, una foto de perfil local (el esquema actual no almacena su ruta) y la copia de origen/plan de importación local. El bucket privado `profile-photos` no se sincroniza desde la app.
+- AsyncStorage persiste la sesión Auth y las copias/planes de importación. Las fotos nuevas se sincronizan con el bucket privado `profile-photos`, ruta `${userId}/avatar`, y se muestran mediante URL firmada. Una foto antigua local puede migrarse a la cuenta autenticada.
 - Las preferencias del proyecto Auth para confirmación y recuperación de correo no fueron verificadas ni modificadas en el Dashboard. La recuperación envía el correo mediante Supabase Auth; el destino del enlace depende de la URL de sitio y de los Redirect URLs configurados en el proyecto.
 
 ## Fuentes oficiales consultadas
@@ -87,3 +87,7 @@ Una consulta remota de tamanos de tablas fallo con `DbConfigConnectTempRoleError
 - [Row Level Security](https://supabase.com/docs/guides/database/postgres/row-level-security)
 - [pgTAP](https://supabase.com/docs/guides/database/extensions/pgtap)
 - [Storage](https://supabase.com/docs/guides/storage)
+
+## Verificación administrativa del 2 de diciembre de 2026
+
+`npx supabase db query --remote --read-only --file <archivo.sql>` permitió consultar únicamente conteos de las cuentas sintéticas. Auth y Storage se limpiaron mediante sus APIs administrativas; no se ampliaron los GRANT del rol service_role. Las claves legacy están deshabilitadas: se usó una clave secret vigente solo en memoria del CLI local, nunca en Expo ni en archivos versionados. `mailer_autoconfirm` sigue en true; revisar la confirmación de correo en Dashboard antes del uso definitivo.

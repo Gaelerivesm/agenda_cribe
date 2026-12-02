@@ -15,6 +15,9 @@ export interface Cita {
   tipo: string;
   notas: string;
   estadoConfirmacion: EstadoConfirmacionCita;
+  importeCentavos?: number | null;
+  estadoPago?: 'sin_cobro' | 'pendiente' | 'pagada';
+  pagadaEn?: string | null;
 }
 
 export type DatosCita = Omit<Cita, 'id'>;
@@ -27,6 +30,7 @@ interface CitasContextType {
   agregarCita: (cita: DatosCita) => Promise<string>;
   editarCita: (id: string, datos: DatosCita) => Promise<void>;
   eliminarCita: (id: string) => Promise<void>;
+  actualizarPago: (id: string, pagada: boolean) => Promise<void>;
 }
 
 export const formatearFecha = (fecha: Date) => {
@@ -48,6 +52,9 @@ const desdeFila = (row: {
   appointment_type: string;
   clinical_notes: string;
   confirmation_status: EstadoConfirmacionCita;
+  fee_amount_cents: number | null;
+  payment_status: 'sin_cobro' | 'pendiente' | 'pagada';
+  paid_at: string | null;
 }): Cita => ({
   id: row.id,
   paciente: row.patient_name,
@@ -58,6 +65,9 @@ const desdeFila = (row: {
   tipo: row.appointment_type,
   notas: row.clinical_notes,
   estadoConfirmacion: row.confirmation_status,
+  importeCentavos: row.fee_amount_cents,
+  estadoPago: row.payment_status,
+  pagadaEn: row.paid_at,
 });
 
 export const CitasContext = createContext<CitasContextType | undefined>(undefined);
@@ -79,7 +89,7 @@ export const CitasProvider = ({ children }: { children: ReactNode }) => {
     setErrorCarga(null);
     try {
       const { data, error } = await supabase.from('appointments_with_patient')
-        .select('id,patient_id,patient_name,patient_review_required,appointment_date,appointment_time,appointment_type,clinical_notes,confirmation_status')
+        .select('id,patient_id,patient_name,patient_review_required,appointment_date,appointment_time,appointment_type,clinical_notes,confirmation_status,fee_amount_cents,payment_status,paid_at')
         .eq('owner_id', id)
         .order('appointment_date')
         .order('appointment_time');
@@ -88,6 +98,7 @@ export const CitasProvider = ({ children }: { children: ReactNode }) => {
       setCitas((data ?? []).map(row => desdeFila(row)));
       setUsuarioDatosId(id);
     } catch (error) {
+      if (token !== cargaToken.current) return;
       const mensaje = error instanceof Error ? error.message : 'No se pudieron cargar las citas.';
       setErrorCarga(mensaje);
       throw error;
@@ -105,7 +116,17 @@ export const CitasProvider = ({ children }: { children: ReactNode }) => {
     let activo = true;
     if (!usuarioId) {
       cargaToken.current += 1;
-      return () => { activo = false; };
+      const timer = setTimeout(() => {
+        if (!activo) return;
+        setCitas([]);
+        setUsuarioDatosId(null);
+        setErrorCarga(null);
+        setCargando(false);
+      }, 0);
+      return () => {
+        activo = false;
+        clearTimeout(timer);
+      };
     }
     const timer = setTimeout(() => {
       void cargarCitas(usuarioId).catch(error => {
@@ -158,15 +179,26 @@ export const CitasProvider = ({ children }: { children: ReactNode }) => {
       appointment_type: datos.tipo.trim() || 'Terapia individual',
       clinical_notes: datos.notas,
       confirmation_status: datos.estadoConfirmacion,
+      fee_amount_cents: datos.importeCentavos ?? null,
+      payment_status: datos.importeCentavos ? 'pendiente' : 'sin_cobro',
+      paid_at: null,
     };
     const { data, error } = await supabase.from('appointments').insert(row).select('id').single();
     if (error) throw new Error(`No se pudo guardar la cita: ${error.message}`);
-    setCitas(actuales => [...actuales, { ...datos, id: data.id }]);
+    setCitas(actuales => [...actuales, { ...datos, id: data.id, estadoPago: datos.importeCentavos ? 'pendiente' : 'sin_cobro', pagadaEn: null }]);
     return data.id;
   }, [usuarioId]);
 
   const editarCita = useCallback(async (id: string, datos: DatosCita) => {
+    const actual = citas.find(cita => cita.id === id);
+    const cambiaImporte = datos.importeCentavos !== undefined && datos.importeCentavos !== actual?.importeCentavos;
+    const cobro = cambiaImporte ? {
+      fee_amount_cents: datos.importeCentavos,
+      payment_status: datos.importeCentavos ? 'pendiente' : 'sin_cobro',
+      paid_at: null,
+    } : {};
     const { error } = await supabase.from('appointments').update({
+      ...cobro,
       patient_id: datos.pacienteId ?? null,
       patient_name_snapshot: datos.pacienteId ? null : datos.paciente.trim(),
       patient_review_required: datos.pacienteRevisar ?? false,
@@ -177,8 +209,25 @@ export const CitasProvider = ({ children }: { children: ReactNode }) => {
       confirmation_status: datos.estadoConfirmacion,
     }).eq('id', id);
     if (error) throw new Error(`No se pudo actualizar la cita: ${error.message}`);
-    setCitas(actuales => actuales.map(cita => cita.id === id ? { ...datos, id } : cita));
-  }, []);
+    setCitas(actuales => actuales.map(cita => cita.id === id ? {
+      ...cita, ...datos, id,
+      estadoPago: cambiaImporte ? (datos.importeCentavos ? 'pendiente' : 'sin_cobro') : cita.estadoPago,
+      pagadaEn: cambiaImporte ? null : cita.pagadaEn,
+    } : cita));
+  }, [citas]);
+
+  const actualizarPago = useCallback(async (id: string, pagada: boolean) => {
+    if (!usuarioId) throw new Error('Inicia sesión para actualizar el pago.');
+    const { data, error } = await supabase.from('appointments').update({
+      payment_status: pagada ? 'pagada' : 'pendiente',
+      paid_at: pagada ? new Date().toISOString() : null,
+    }).eq('id', id).eq('owner_id', usuarioId)
+      .select('fee_amount_cents,payment_status,paid_at').single();
+    if (error) throw new Error(`No se pudo actualizar el pago: ${error.message}`);
+    setCitas(actuales => actuales.map(cita => cita.id === id ? {
+      ...cita, importeCentavos: data.fee_amount_cents, estadoPago: data.payment_status, pagadaEn: data.paid_at,
+    } : cita));
+  }, [usuarioId]);
 
   const eliminarCita = useCallback(async (id: string) => {
     const { error } = await supabase.from('appointments').delete().eq('id', id);
@@ -194,7 +243,8 @@ export const CitasProvider = ({ children }: { children: ReactNode }) => {
     agregarCita,
     editarCita,
     eliminarCita,
-  }), [citas, cargando, errorCarga, usuarioId, usuarioDatosId, cargandoAuth, recargar, agregarCita, editarCita, eliminarCita]);
+    actualizarPago,
+  }), [citas, cargando, errorCarga, usuarioId, usuarioDatosId, cargandoAuth, recargar, agregarCita, editarCita, eliminarCita, actualizarPago]);
 
   return <CitasContext.Provider value={valor}>{children}</CitasContext.Provider>;
 };

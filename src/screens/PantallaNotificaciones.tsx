@@ -1,5 +1,6 @@
+import { TutorialObjetivo } from '../context/TutorialContext';
 import TouchableHaptico from '../components/TouchableHaptico';
-import React, { useContext, useMemo, useState } from 'react';
+import React, { useContext, useMemo, useRef, useState } from 'react';
 import { Alert, View, Text, StyleSheet, ScrollView, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -10,6 +11,7 @@ import { marcaAhora, marcaTiempo, etiquetaRelativa, fechaCorta } from '../utils/
 import { useAuth } from '../context/AuthContext';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { obtenerEstadoConfirmacion } from '../utils/citas';
+import ConfirmarModal from '../components/ConfirmarModal';
 
 type NombreIcono = keyof typeof Ionicons.glyphMap;
 
@@ -21,6 +23,8 @@ interface CumpleProximo {
 
 export default function PantallaNotificaciones() {
   const insets = useSafeAreaInsets();
+  const scroll = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const pagosY = useRef(0);
   const { usuarioActual } = useAuth();
   const paleta = obtenerPaleta(usuarioActual?.paleta, usuarioActual?.modoOscuro);
   const styles = useMemo(() => crearStyles(paleta), [paleta]);
@@ -28,7 +32,28 @@ export default function PantallaNotificaciones() {
   const citasContext = useContext(CitasContext);
   const pacientesContext = useContext(PacientesContext);
   if (!citasContext || !pacientesContext) throw new Error('Los contextos no están disponibles');
-  const { citas, editarCita } = citasContext;
+  const { citas, editarCita, actualizarPago } = citasContext;
+  const [verPagadas, setVerPagadas] = useState(false);
+  const [pagoPendiente, setPagoPendiente] = useState<Cita | null>(null);
+  const [guardandoPago, setGuardandoPago] = useState(false);
+  const [errorPago, setErrorPago] = useState('');
+  const cobros = useMemo(() => citas
+    .filter(c => (c.importeCentavos ?? 0) > 0 && c.estadoPago === (verPagadas ? 'pagada' : 'pendiente'))
+    .sort((a, b) => marcaTiempo(a.fecha, a.hora).localeCompare(marcaTiempo(b.fecha, b.hora))), [citas, verPagadas]);
+  const cambiarPago = async () => {
+    if (!pagoPendiente || guardandoPago) return;
+    setGuardandoPago(true);
+    setErrorPago('');
+    try {
+      await actualizarPago(pagoPendiente.id, pagoPendiente.estadoPago !== 'pagada');
+      setPagoPendiente(null);
+    } catch (error) {
+      setErrorPago(error instanceof Error ? error.message : 'No se pudo guardar el pago. Inténtalo de nuevo.');
+      setPagoPendiente(null);
+    } finally {
+      setGuardandoPago(false);
+    }
+  };
   const { pacientes } = pacientesContext;
   const [accionCita, setAccionCita] = useState<{
     cita: Cita;
@@ -122,11 +147,11 @@ export default function PantallaNotificaciones() {
   return (
     <View style={[styles.contenedor, { paddingTop: insets.top + 10 }]}>
       <View style={styles.encabezado}>
-        <Text style={styles.titulo}>Notificaciones</Text>
+        <TutorialObjetivo id="notificaciones"><Text style={styles.titulo}>Notificaciones</Text></TutorialObjetivo>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {!hayNotificaciones ? (
+      <ScrollView ref={scroll} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {!hayNotificaciones && !citas.some(c => c.estadoPago === 'pendiente') ? (
           <View style={styles.vacioContenedor}>
             <Ionicons name="checkmark-done-circle-outline" size={56} color={paleta.textoSecundario} />
             <Text style={styles.vacioTitulo}>Estás al día</Text>
@@ -178,6 +203,26 @@ export default function PantallaNotificaciones() {
           </View>
         ) : null}
 
+        <View style={styles.seccion} onLayout={e => { pagosY.current = e.nativeEvent.layout.y; }}>
+          <TutorialObjetivo id="pagos" mostrar={() => scroll.current?.scrollTo({ y: pagosY.current, animated: false })}>
+          <Text style={styles.tituloSeccion}>Pagos de citas</Text>
+          <View style={[styles.accionesTarjeta, { marginBottom: 12 }]}>
+            {[false, true].map(pagadas => (
+              <TouchableHaptico key={String(pagadas)} accessibilityRole="button" accessibilityState={{ selected: verPagadas === pagadas }}
+                style={[styles.botonAccion, verPagadas !== pagadas && { backgroundColor: paleta.inputFondo }]}
+                onPress={() => setVerPagadas(pagadas)}>
+                <Text style={[styles.textoAccion, verPagadas !== pagadas && { color: paleta.texto }]}>{pagadas ? 'Pagadas' : 'Sin pagar'}</Text>
+              </TouchableHaptico>
+            ))}
+          </View>
+          </TutorialObjetivo>
+          {errorPago ? <Text accessibilityRole="alert" style={{ color: '#dc2626', marginBottom: 12 }}>{errorPago}</Text> : null}
+          {cobros.length === 0 ? <Text style={styles.detalleTarjeta}>{verPagadas ? 'No hay citas pagadas.' : 'No hay citas con pagos pendientes.'}</Text> : null}
+          {cobros.map(c => renderTarjeta(`pago-${c.id}`, 'wallet-outline', paleta.primaria, paleta.suave,
+            c.paciente, `${etiquetaRelativa(c.fecha)}, ${c.hora} · Importe: ${((c.importeCentavos ?? 0) / 100).toFixed(2)}${obtenerEstadoConfirmacion(c) === 'cancelada' ? ' · Cancelada' : ''}`,
+            () => abrirCita(c), [{ texto: verPagadas ? 'No pagada' : 'Pagada', alPresionar: () => { setErrorPago(''); setPagoPendiente(c); } }]))}
+        </View>
+
         {cumpleanos.length > 0 ? (
           <View style={styles.seccion}>
             <Text style={styles.tituloSeccion}>Cumpleaños</Text>
@@ -195,6 +240,11 @@ export default function PantallaNotificaciones() {
           </View>
         ) : null}
       </ScrollView>
+      <ConfirmarModal visible={pagoPendiente !== null}
+        titulo={pagoPendiente?.estadoPago === 'pagada' ? '¿Marcar como no pagada?' : '¿Marcar como pagada?'}
+        mensaje={pagoPendiente ? `${pagoPendiente.paciente}\n${etiquetaRelativa(pagoPendiente.fecha)}, ${pagoPendiente.hora}\nImporte: ${((pagoPendiente.importeCentavos ?? 0) / 100).toFixed(2)}` : ''}
+        textoConfirmar={guardandoPago ? 'Guardando…' : 'Confirmar'}
+        onCancelar={() => { if (!guardandoPago) setPagoPendiente(null); }} onConfirmar={() => { void cambiarPago(); }} />
       <Modal
         visible={accionCita !== null}
         transparent

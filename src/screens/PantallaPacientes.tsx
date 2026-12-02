@@ -1,3 +1,4 @@
+import { TutorialObjetivo } from '../context/TutorialContext';
 import TouchableHaptico from '../components/TouchableHaptico';
 import React, { useContext, useMemo, useState } from 'react';
 import { Alert, View, Text, StyleSheet, TextInput, FlatList, KeyboardAvoidingView, Platform } from 'react-native';
@@ -13,6 +14,7 @@ import { normalizarNombre, iniciales, marcaAhora, marcaTiempo, etiquetaRelativa 
 import { useAuth } from '../context/AuthContext';
 import { obtenerPaleta } from '../theme/tema';
 import { ID_PACIENTE_EASTER_EGG } from '../utils/easterEggs';
+import { obtenerEstadoConfirmacion } from '../utils/citas';
 
 const PACIENTE_EASTER_EGG: Paciente = {
   id: ID_PACIENTE_EASTER_EGG,
@@ -42,7 +44,7 @@ export default function PantallaPacientes() {
     const ahora = marcaAhora();
     const mapa: Record<string, Cita> = {};
     citas
-      .filter(c => marcaTiempo(c.fecha, c.hora) >= ahora)
+      .filter(c => marcaTiempo(c.fecha, c.hora) >= ahora && obtenerEstadoConfirmacion(c) !== 'cancelada')
       .sort((a, b) => marcaTiempo(a.fecha, a.hora).localeCompare(marcaTiempo(b.fecha, b.hora)))
       .forEach(c => {
         const clave = c.pacienteId ?? normalizarNombre(c.paciente);
@@ -86,7 +88,7 @@ export default function PantallaPacientes() {
   return (
     <View style={[styles.contenedor, { paddingTop: insets.top + 10 }]}>
       <View style={styles.encabezado}>
-        <Text style={styles.titulo}>Pacientes</Text>
+        <TutorialObjetivo id="pacientes"><Text style={styles.titulo}>Pacientes</Text></TutorialObjetivo>
         <Text style={styles.contador}>{busqueda.trim() ? `${lista.length} resultados` : `${pacientes.length} en total`}</Text>
       </View>
 

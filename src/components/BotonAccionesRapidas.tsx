@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Animated, Pressable, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
+import { TutorialObjetivo } from '../context/TutorialContext';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
 import { IntensidadHaptica, reproducirHaptico } from '../utils/retroalimentacion';
 
@@ -12,9 +13,10 @@ interface Props {
   onAgregarCita: () => void;
   onAgregarPaciente: () => void;
   intensidadHaptica?: IntensidadHaptica;
+  tutorial?: boolean;
 }
 
-export default function BotonAccionesRapidas({ paleta, style, onAgregarCita, onAgregarPaciente, intensidadHaptica = 'baja' }: Props) {
+export default function BotonAccionesRapidas({ paleta, style, onAgregarCita, onAgregarPaciente, intensidadHaptica = 'baja', tutorial = false }: Props) {
   const [menuVisible, setMenuVisible] = useState(false);
   const [progresoPaciente] = useState(() => new Animated.Value(0));
   const [progresoCita] = useState(() => new Animated.Value(0));
@@ -56,7 +58,7 @@ export default function BotonAccionesRapidas({ paleta, style, onAgregarCita, onA
     {menuVisible ? (
       <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
         <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenuVisible(false)} accessibilityLabel="Cerrar opciones" />
-        <View style={styles.opciones}>
+        <TutorialObjetivo id={tutorial ? 'opciones' : 'opciones-secundarias'} style={styles.opciones}>
           <Animated.View
             style={{
               opacity: progresoCita,
@@ -84,11 +86,12 @@ export default function BotonAccionesRapidas({ paleta, style, onAgregarCita, onA
               <View style={styles.circulo}><Ionicons name="person-add" size={26} color={colorTextoContraste(paleta.primaria)} /></View>
             </TouchableOpacity>
           </Animated.View>
-        </View>
+        </TutorialObjetivo>
       </View>
     ) : null}
+    <TutorialObjetivo id={tutorial ? 'crear' : 'crear-secundario'} style={style} pulsar={() => setMenuVisible(true)}>
     <TouchableOpacity
-      style={style}
+      style={{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }}
       onPress={() => { reproducirHaptico(intensidadHaptica); setMenuVisible(visible => !visible); }}
       accessibilityRole="button"
       accessibilityLabel={menuVisible ? 'Cerrar acciones rápidas' : 'Mostrar acciones: agendar cita o añadir paciente'}
@@ -96,5 +99,6 @@ export default function BotonAccionesRapidas({ paleta, style, onAgregarCita, onA
     >
       <Ionicons name={menuVisible ? 'close' : 'add'} size={32} color={colorTextoContraste(paleta.primaria)} />
     </TouchableOpacity>
+    </TutorialObjetivo>
   </>;
 }

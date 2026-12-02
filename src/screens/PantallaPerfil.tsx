@@ -1,5 +1,5 @@
 import TouchableHaptico from '../components/TouchableHaptico';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Alert, Modal, TextInput, ScrollView, Pressable, KeyboardAvoidingView, Platform, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -7,6 +7,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { iniciales, formatearTelefono10, validarCorreo } from '../utils/utilidades';
 import ModalPaletas from '../components/ModalPaletas';
+import ConfirmarModal from '../components/ConfirmarModal';
+import { TutorialObjetivo, useTutorial } from '../context/TutorialContext';
 import { colorTextoContraste, obtenerPaleta, Apariencia } from '../theme/tema';
 import SelectorEspecialidad from '../components/SelectorEspecialidad';
 import { router } from 'expo-router';
@@ -20,8 +22,12 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
   const { usuarioActual, cerrarSesion, actualizarPerfil, actualizarApariencia, actualizarFotoPerfil, actualizarIntensidadHaptica } = useAuth();
 
   const [modalEditarVisible, setModalEditarVisible] = useState(false);
+  const { iniciar } = useTutorial();
+  const scroll = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const privacidadY = useRef(0);
   const [modalPaletasVisible, setModalPaletasVisible] = useState(false);
   const [modalFotoVisible, setModalFotoVisible] = useState(false);
+  const [confirmacion, setConfirmacion] = useState<'cerrarSesion' | 'quitarFoto' | null>(null);
   const [aspectoExpandido, setAspectoExpandido] = useState(false);
   const [nuevoNombre, setNuevoNombre] = useState(usuarioActual?.nombre || '');
   const [nuevaEspecialidad, setNuevaEspecialidad] = useState(usuarioActual?.especialidad || '');
@@ -29,26 +35,18 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
   const [nuevoTelefono, setNuevoTelefono] = useState((usuarioActual?.telefono || '').replace(/\D/g, '').slice(0, 10));
 
   const manejarCierreSesion = () => {
-    Alert.alert(
-      'Cerrar sesión',
-      '¿Estás seguro de que deseas cerrar sesión?',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Cerrar sesión',
-          style: 'destructive',
-          onPress: () => {
-            if (onCerrarSesion) {
-              onCerrarSesion();
-            } else {
-              void cerrarSesion().then(() => router.replace('/login')).catch(error => {
-                Alert.alert('No se pudo cerrar sesión', error instanceof Error ? error.message : 'Comprueba tu conexión e inténtalo de nuevo.');
-              });
-            }
-          },
-        },
-      ]
-    );
+    setConfirmacion('cerrarSesion');
+  };
+
+  const ejecutarCierreSesion = () => {
+    setConfirmacion(null);
+    if (onCerrarSesion) {
+      onCerrarSesion();
+    } else {
+      void cerrarSesion().then(() => router.replace('/login')).catch(error => {
+        Alert.alert('No se pudo cerrar sesión', error instanceof Error ? error.message : 'Comprueba tu conexión e inténtalo de nuevo.');
+      });
+    }
   };
 
   const guardarCambios = () => {
@@ -78,14 +76,19 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
 
   const guardarFotoSeleccionada = async (seleccion: ImagePicker.ImagePickerResult) => {
     if (seleccion.canceled || !seleccion.assets[0]) return;
-    const guardado = await actualizarFotoPerfil(seleccion.assets[0].uri);
-    Alert.alert(guardado ? 'Foto actualizada' : 'No se guardó', guardado ? 'La foto de perfil quedó guardada en este dispositivo.' : 'No se pudo guardar la foto. Inténtalo de nuevo.');
+    const asset = seleccion.assets[0];
+    const guardado = await actualizarFotoPerfil({
+      uri: asset.uri,
+      base64: asset.base64,
+      mimeType: asset.mimeType,
+    });
+    Alert.alert(guardado ? 'Foto actualizada' : 'No se guardó', guardado ? 'La foto de perfil se guardó en tu cuenta.' : 'No se pudo guardar la foto en Supabase. Inténtalo de nuevo.');
   };
 
   const seleccionarFotoGaleria = async () => {
     setModalFotoVisible(false);
     try {
-      const seleccion = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.75 });
+      const seleccion = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.75, base64: true });
       await guardarFotoSeleccionada(seleccion);
     } catch {
       Alert.alert('No se pudo abrir la galería', 'Inténtalo de nuevo.');
@@ -97,7 +100,7 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
     try {
       const permiso = await ImagePicker.requestCameraPermissionsAsync();
       if (!permiso.granted) { Alert.alert('Permiso necesario', 'Permite el acceso a la cámara para tomar una foto de perfil.'); return; }
-      const seleccion = await ImagePicker.launchCameraAsync({ allowsEditing: true, aspect: [1, 1], quality: 0.75 });
+      const seleccion = await ImagePicker.launchCameraAsync({ allowsEditing: true, aspect: [1, 1], quality: 0.75, base64: true });
       await guardarFotoSeleccionada(seleccion);
     } catch {
       Alert.alert('No se pudo abrir la cámara', 'Inténtalo de nuevo.');
@@ -106,16 +109,14 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
 
   const quitarFoto = () => {
     setModalFotoVisible(false);
-    Alert.alert('Quitar foto de perfil', 'Se quitará la foto y se mostrarán tus iniciales.', [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Quitar foto',
-        style: 'destructive',
-        onPress: () => { void actualizarFotoPerfil(null).then(guardado => {
-          if (!guardado) Alert.alert('No se guardó', 'No se pudo quitar la foto. Inténtalo de nuevo.');
-        }); },
-      },
-    ]);
+    setConfirmacion('quitarFoto');
+  };
+
+  const ejecutarQuitarFoto = () => {
+    setConfirmacion(null);
+    void actualizarFotoPerfil(null).then(guardado => {
+      if (!guardado) Alert.alert('No se guardó', 'No se pudo quitar la foto. Inténtalo de nuevo.');
+    });
   };
 
   const cambiarApariencia = async (valor: Apariencia) => {
@@ -132,9 +133,9 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
     <View style={[styles.contenedor, { paddingTop: insets.top + 10 }]}>
       <Text style={styles.titulo}>Mi Perfil</Text>
 
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView ref={scroll} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* Tarjeta de perfil con avatar grande */}
-        <View style={styles.tarjetaPerfil}>
+        <TutorialObjetivo id="perfil" mostrar={() => scroll.current?.scrollTo({ y: 0, animated: false })}><View style={styles.tarjetaPerfil}>
           <TouchableHaptico onPress={() => setModalFotoVisible(true)} accessibilityRole="button" accessibilityLabel="Cambiar foto de perfil" style={[styles.avatarGrande, { backgroundColor: paleta.suave, borderColor: paleta.borde }]}>
             {usuarioActual?.fotoPerfil ? <Image source={{ uri: usuarioActual.fotoPerfil }} style={styles.fotoPerfil} /> : <Text style={[styles.textoAvatarGrande, { color: paleta.primaria }]}>{inicialesDoc}</Text>}
             <View style={styles.badgeCambiarFoto}><Ionicons name="camera" size={13} color={colorTextoContraste(paleta.primaria)} /></View>
@@ -145,6 +146,7 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
           {usuarioActual?.telefono ? <Text style={styles.correoDoctor}>{formatearTelefono10(usuarioActual.telefono)}</Text> : null}
         </View>
 
+        </TutorialObjetivo>
         {/* Selector de aspecto */}
         <View style={styles.seccionAspecto}>
           <TouchableHaptico style={styles.botonAspectoSeccion} onPress={() => setAspectoExpandido(expandido => !expandido)} accessibilityRole="button" accessibilityState={{ expanded: aspectoExpandido }}>
@@ -187,7 +189,7 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
         </View>
 
         {/* Menú de opciones */}
-        <View style={styles.menuOpciones}>
+        <TutorialObjetivo id="menu-perfil" onLayout={e => { privacidadY.current = e.nativeEvent.layout.y; }}><View style={styles.menuOpciones}>
           <TouchableHaptico
             style={styles.opcionItem}
             onPress={() => {
@@ -222,7 +224,15 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
           >
             <View style={styles.filaOpcion}>
               <Ionicons name="lock-closed-outline" size={20} color={paleta.textoSecundario} style={styles.iconoOpcion} />
-              <Text style={styles.textoOpcion}>Seguridad y contraseña</Text>
+              <TutorialObjetivo id="privacidad" mostrar={() => scroll.current?.scrollTo({ y: privacidadY.current, animated: false })}><Text style={styles.textoOpcion}>Seguridad y privacidad</Text></TutorialObjetivo>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={paleta.textoSecundario} />
+          </TouchableHaptico>
+
+          <TouchableHaptico style={styles.opcionItem} onPress={() => iniciar()} accessibilityRole="button">
+            <View style={styles.filaOpcion}>
+              <Ionicons name="school-outline" size={20} color={paleta.textoSecundario} style={styles.iconoOpcion} />
+              <Text style={styles.textoOpcion}>Volver a ver el tutorial</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={paleta.textoSecundario} />
           </TouchableHaptico>
@@ -241,6 +251,7 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
           </TouchableHaptico>
         </View>
 
+        </TutorialObjetivo>
         <View style={styles.seccionHaptica}>
           <Text style={styles.etiquetaSeccion}>RETROALIMENTACIÓN HÁPTICA</Text>
           <View style={styles.tarjetaHaptica}>
@@ -370,6 +381,17 @@ export default function PantallaPerfil({ onCerrarSesion }: PantallaPerfilProps) 
         </KeyboardAvoidingView>
       </Modal>
       <ModalPaletas visible={modalPaletasVisible} onCerrar={() => setModalPaletasVisible(false)} />
+      <ConfirmarModal
+        visible={confirmacion !== null}
+        titulo={confirmacion === 'quitarFoto' ? 'Quitar foto de perfil' : 'Cerrar sesión'}
+        mensaje={confirmacion === 'quitarFoto'
+          ? 'Se quitará la foto de tu cuenta y se mostrarán tus iniciales.'
+          : '¿Estás seguro de que deseas cerrar sesión?'}
+        textoConfirmar={confirmacion === 'quitarFoto' ? 'Quitar foto' : 'Cerrar sesión'}
+        destructivo
+        onCancelar={() => setConfirmacion(null)}
+        onConfirmar={confirmacion === 'quitarFoto' ? ejecutarQuitarFoto : ejecutarCierreSesion}
+      />
     </View>
   );
 }

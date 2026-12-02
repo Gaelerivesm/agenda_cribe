@@ -1,3 +1,4 @@
+import { TutorialObjetivo } from '../context/TutorialContext';
 import TouchableHaptico from '../components/TouchableHaptico';
 import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { Alert, View, Text, StyleSheet, ScrollView, Platform } from 'react-native';
@@ -115,7 +116,7 @@ export default function PantallaInicio() {
 
         {/* Tarjeta de Resumen: Citas para hoy */}
         <View style={styles.tarjetaResumenHoy}>
-          <Text style={styles.tituloResumen}>Citas para hoy: {citasHoy}</Text>
+          <TutorialObjetivo id="inicio"><Text style={styles.tituloResumen}>Citas para hoy: {citasHoy}</Text></TutorialObjetivo>
           <Text style={styles.fraseResumen}>Un día para acompañar y conectar.</Text>
 
           {/* Barra visual de progreso */}
@@ -212,7 +213,7 @@ export default function PantallaInicio() {
       </ScrollView>
 
       {/* Botón Flotante FAB */}
-      <BotonAccionesRapidas paleta={paleta} intensidadHaptica={usuarioActual?.intensidadHaptica ?? 'baja'} style={[styles.botonFlotante, { backgroundColor: paleta.primaria }]} onPress={abrirNuevaCita} onAgregarCita={abrirNuevaCita} onAgregarPaciente={() => setModalNuevoPaciente(true)} />
+      <BotonAccionesRapidas tutorial paleta={paleta} intensidadHaptica={usuarioActual?.intensidadHaptica ?? 'baja'} style={[styles.botonFlotante, { backgroundColor: paleta.primaria }]} onPress={abrirNuevaCita} onAgregarCita={abrirNuevaCita} onAgregarPaciente={() => setModalNuevoPaciente(true)} />
 
       {/* Modal para agendar cita rápida */}
       <AgendarCitaModal

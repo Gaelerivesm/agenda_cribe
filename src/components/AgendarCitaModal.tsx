@@ -1,13 +1,15 @@
 import TouchableHaptico from './TouchableHaptico';
+import { useBloquearSwipe } from '../context/BloqueoSwipeContext';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
-  Text, TextInput, View,
+  Text, TextInput, View, Keyboard,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Cita, CitasContext, DatosCita, formatearFecha } from '../context/CitasContext';
 import { PacientesContext, DatosPaciente, Paciente } from '../context/PacientesContext';
 import FormularioPaciente from './Formulariopaciente';
+import ConfirmarModal from './ConfirmarModal';
 import SelectorHora from './SelectorHora';
 import SelectorCalendario from './SelectorCalendario';
 import { fechaLarga, normalizarNombre } from '../utils/utilidades';
@@ -66,15 +68,19 @@ function AgendarCitaContenido({
   const [paciente, setPaciente] = useState(cita?.paciente ?? pacienteInicial ?? '');
   const [pacienteId, setPacienteId] = useState(cita?.pacienteId ?? '');
   const [tipo, setTipo] = useState(cita?.tipo ?? '');
+  const [importe, setImporte] = useState(cita?.importeCentavos ? (cita.importeCentavos / 100).toFixed(2) : '');
+  const [errorImporte, setErrorImporte] = useState('');
   const [notas, setNotas] = useState(cita?.notas ?? '');
   const [estadoConfirmacion, setEstadoConfirmacion] = useState<EstadoConfirmacionCita>(
     cita ? obtenerEstadoConfirmacion(cita) : 'pendiente'
   );
   const [selectorFechaHora, setSelectorFechaHora] = useState<'fecha' | 'hora' | null>(null);
+  const [horaEnMovimiento, setHoraEnMovimiento] = useState(false);
   const [listaPacientesVisible, setListaPacientesVisible] = useState(false);
   const [busquedaActiva, setBusquedaActiva] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [nuevoPacienteVisible, setNuevoPacienteVisible] = useState(false);
+  const [confirmarEliminarVisible, setConfirmarEliminarVisible] = useState(false);
   const inputBusqueda = useRef<React.ElementRef<typeof TextInput>>(null);
 
   const pacientesFiltrados = useMemo(() => {
@@ -85,6 +91,13 @@ function AgendarCitaContenido({
   }, [pacientes, busqueda, busquedaActiva]);
 
   const guardar = useCallback(async () => {
+    const textoImporte = importe.trim().replace(',', '.');
+    const importeCentavos = textoImporte ? Math.round(Number(textoImporte) * 100) : null;
+    if (textoImporte && (!/^\d+(\.\d{1,2})?$/.test(textoImporte) || !Number.isSafeInteger(importeCentavos) || importeCentavos! <= 0)) {
+      setErrorImporte('Escribe un importe mayor que cero con hasta dos decimales.');
+      return;
+    }
+    setErrorImporte('');
     if (!paciente.trim()) {
       Alert.alert('Falta información', 'Selecciona o añade un paciente.');
       return;
@@ -101,6 +114,7 @@ function AgendarCitaContenido({
       paciente: paciente.trim(), pacienteId: pacienteId || undefined, pacienteRevisar: false, fecha, hora,
       tipo: tipo.trim() || 'Terapia individual',
       notas: notas.trim(), estadoConfirmacion,
+      importeCentavos,
     };
     const nuevoInicio = parsearFecha(fecha)!;
     const [horasNueva, minutosNueva] = hora.split(':').map(Number);
@@ -147,9 +161,10 @@ function AgendarCitaContenido({
       return;
     }
     void confirmarGuardado();
-  }, [agregarCita, agregarPaciente, cita, citas, editarCita, estadoConfirmacion, fecha, hora, horaValida, notas, onCerrar, onGuardarCita, paciente, pacienteId, pacientes, tipo]);
+  }, [agregarCita, agregarPaciente, cita, citas, editarCita, estadoConfirmacion, fecha, hora, horaValida, importe, notas, onCerrar, onGuardarCita, paciente, pacienteId, pacientes, tipo]);
 
   const hayCambios = fecha !== (cita?.fecha ?? fechaInicial)
+    || importe !== (cita?.importeCentavos ? (cita.importeCentavos / 100).toFixed(2) : '')
     || hora !== (cita?.hora ?? '')
     || paciente !== (cita?.paciente ?? pacienteInicial ?? '')
     || pacienteId !== (cita?.pacienteId ?? '')
@@ -157,21 +172,25 @@ function AgendarCitaContenido({
     || notas !== (cita?.notas ?? '')
     || estadoConfirmacion !== (cita ? obtenerEstadoConfirmacion(cita) : 'pendiente');
   const intentarSalir = useCallback(() => {
+    if (selectorFechaHora) { setSelectorFechaHora(null); return; }
     if (!hayCambios) { onCerrar(); return; }
     Alert.alert('¿Guardar cambios?', 'Tienes cambios sin guardar en la cita.', [
       { text: 'Seguir editando', style: 'cancel' },
       { text: 'No', style: 'destructive', onPress: onCerrar },
       { text: 'Sí', onPress: guardar },
     ]);
-  }, [guardar, hayCambios, onCerrar]);
+  }, [guardar, hayCambios, onCerrar, selectorFechaHora]);
   useEffect(() => registrarCierre(intentarSalir), [intentarSalir, registrarCierre]);
 
   const eliminar = () => {
     if (!cita) return;
-    Alert.alert('Eliminar cita', `¿Eliminar la cita de ${cita.paciente}?`, [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Eliminar', style: 'destructive', onPress: () => { void eliminarCita(cita.id).then(onCerrar).catch(error => Alert.alert('No se pudo eliminar', error instanceof Error ? error.message : 'Inténtalo de nuevo.')); } },
-    ]);
+    setConfirmarEliminarVisible(true);
+  };
+
+  const ejecutarEliminar = () => {
+    if (!cita) return;
+    setConfirmarEliminarVisible(false);
+    void eliminarCita(cita.id).then(onCerrar).catch(error => Alert.alert('No se pudo eliminar', error instanceof Error ? error.message : 'Inténtalo de nuevo.'));
   };
 
   const guardarPaciente = async (datos: DatosPaciente) => {
@@ -223,14 +242,14 @@ function AgendarCitaContenido({
             <View style={styles.filaCampos}>
               <View style={styles.mitad}>
                 <Text style={styles.label}>Fecha *</Text>
-                <TouchableHaptico style={styles.selector} onPress={() => setSelectorFechaHora(selectorFechaHora === 'fecha' ? null : 'fecha')}>
+                <TouchableHaptico style={styles.selector} onPress={() => { Keyboard.dismiss(); setSelectorFechaHora(selectorFechaHora === 'fecha' ? null : 'fecha'); }}>
                   <Ionicons name="calendar-outline" size={18} color={paleta.primaria} />
                   <Text style={styles.valorSelector}>{fechaLarga(fecha)}</Text>
                 </TouchableHaptico>
               </View>
               <View style={styles.mitad}>
                 <Text style={styles.label}>Hora *</Text>
-                <TouchableHaptico style={[styles.selector, !horaValida && styles.selectorInvalido]} onPress={() => setSelectorFechaHora(selectorFechaHora === 'hora' ? null : 'hora')}>
+                <TouchableHaptico style={[styles.selector, !horaValida && styles.selectorInvalido]} onPress={() => { Keyboard.dismiss(); setSelectorFechaHora(selectorFechaHora === 'hora' ? null : 'hora'); }}>
                   <Ionicons name="time-outline" size={18} color={paleta.primaria} />
                   <Text style={[styles.valorSelector, !hora && styles.placeholder, !horaValida && styles.errorHora]}>{horaValida ? hora || 'Seleccionar' : 'Hora no válida'}</Text>
                 </TouchableHaptico>
@@ -238,14 +257,6 @@ function AgendarCitaContenido({
             </View>
             {!horaValida ? <Text style={styles.errorHora}>Escribe una hora y minutos válidos.</Text> : null}
 
-            {selectorFechaHora === 'fecha' ? (
-              <SelectorCalendario
-                value={fecha}
-                onChange={valor => { setFecha(valor); setSelectorFechaHora(null); }}
-                onCancel={() => setSelectorFechaHora(null)}
-                paleta={paleta}
-              />
-            ) : null}
 
             <Text style={styles.label}>Paciente *</Text>
             {cita?.pacienteRevisar ? <Text style={styles.avisoPaciente}>Esta cita coincide con pacientes de nombre repetido. Selecciona la ficha correcta para vincularla.</Text> : null}
@@ -296,6 +307,14 @@ function AgendarCitaContenido({
             <Text style={styles.label}>Tipo de cita</Text>
             <TextInput style={styles.input} value={tipo} onChangeText={setTipo} placeholder="Terapia individual" placeholderTextColor={paleta.textoSecundario} />
 
+            <Text style={styles.label}>Importe de la cita (opcional)</Text>
+            <TextInput
+              style={styles.input} value={importe} onChangeText={setImporte}
+              keyboardType="decimal-pad" placeholder="Sin cobro" accessibilityLabel="Importe de la cita"
+              placeholderTextColor={paleta.textoSecundario}
+            />
+            <Text style={[styles.label, { fontWeight: 'normal' }]}>Al asignar o cambiar el importe, el pago queda pendiente. Déjalo vacío para una cita sin cobro.</Text>
+            {errorImporte ? <Text accessibilityRole="alert" style={{ color: '#dc2626', marginBottom: 10 }}>{errorImporte}</Text> : null}
             <Text style={styles.label}>Notas de la sesión</Text>
             <TextInput style={[styles.input, styles.inputArea]} value={notas} onChangeText={setNotas} placeholder="Motivo de consulta, observaciones..." placeholderTextColor={paleta.textoSecundario} multiline />
 
@@ -325,13 +344,22 @@ function AgendarCitaContenido({
             </TouchableHaptico>
             {cita ? <TouchableHaptico style={styles.botonEliminar} onPress={eliminar}><Text style={styles.textoEliminar}>Eliminar cita</Text></TouchableHaptico> : null}
         </ScrollView>
+        {selectorFechaHora === 'fecha' ? (
+          <View style={styles.selectorHoraOverlay}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setSelectorFechaHora(null)} />
+            <View style={styles.selectorHoraTarjeta}>
+              <Text style={styles.mesTitulo}>Selecciona una fecha</Text>
+              <SelectorCalendario value={fecha} onChange={valor => { setFecha(valor); setSelectorFechaHora(null); }} onCancel={() => setSelectorFechaHora(null)} paleta={paleta} />
+            </View>
+          </View>
+        ) : null}
         {selectorFechaHora === 'hora' ? (
           <View style={styles.selectorHoraOverlay}>
             <Pressable style={StyleSheet.absoluteFill} onPress={() => setSelectorFechaHora(null)} />
             <View style={styles.selectorHoraTarjeta}>
               <Text style={styles.mesTitulo}>Selecciona una hora</Text>
-              <SelectorHora value={hora} onChange={setHora} onValidityChange={setHoraValida} paleta={paleta} />
-              <TouchableHaptico style={styles.botonListo} onPress={() => setSelectorFechaHora(null)}>
+              <SelectorHora value={hora} onChange={setHora} onValidityChange={setHoraValida} onInteractionChange={setHoraEnMovimiento} paleta={paleta} />
+              <TouchableHaptico accessibilityRole="button" style={[styles.botonListo, (!horaValida || horaEnMovimiento) && { opacity: 0.45 }]} disabled={!horaValida || horaEnMovimiento} onPress={() => setSelectorFechaHora(null)}>
                 <Text style={styles.textoPrimario}>Listo</Text>
               </TouchableHaptico>
             </View>
@@ -343,11 +371,21 @@ function AgendarCitaContenido({
         onCerrar={() => setNuevoPacienteVisible(false)}
         onGuardar={guardarPaciente}
       />
+      <ConfirmarModal
+        visible={confirmarEliminarVisible}
+        titulo="Eliminar cita"
+        mensaje={cita ? `¿Eliminar la cita de ${cita.paciente}?` : ''}
+        textoConfirmar="Eliminar"
+        destructivo
+        onCancelar={() => setConfirmarEliminarVisible(false)}
+        onConfirmar={ejecutarEliminar}
+      />
     </>
   );
 }
 
 export default function AgendarCitaModal({ visible, fechaInicial, pacienteInicial, cita, onCerrar, onGuardarCita }: Props) {
+  useBloquearSwipe(visible);
   const { usuarioActual } = useAuth();
   const paleta = obtenerPaleta(usuarioActual?.paleta, usuarioActual?.modoOscuro);
   const styles = useMemo(() => crearStyles(paleta), [paleta]);

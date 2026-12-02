@@ -1,362 +1,90 @@
-import TouchableHaptico from './TouchableHaptico';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import TouchableHaptico from './TouchableHaptico';
+import RuedaSelector from './RuedaSelector';
 import { colorTextoContraste, obtenerPaleta } from '../theme/tema';
-import { useAuth } from '../context/AuthContext';
-import { reproducirHaptico } from '../utils/retroalimentacion';
-
 const ALTURA_ITEM = 48;
 const ALTURA_RUEDA = ALTURA_ITEM * 3;
-const RELLENO_RUEDA = (ALTURA_RUEDA - ALTURA_ITEM) / 2;
+const RELLENO_RUEDA = ALTURA_ITEM;
 const ANIO_MINIMO = 1900;
 const ANIO_MAXIMO = 2100;
-const ANIOS = Array.from({ length: ANIO_MAXIMO - ANIO_MINIMO + 1 }, (_, indice) => ANIO_MINIMO + indice);
-const DIAS = Array.from({ length: 31 }, (_, indice) => indice + 1);
-
-interface Props {
-  value: string;
-  onChange: (fecha: string) => void;
-  onCancel?: () => void;
-  paleta: ReturnType<typeof obtenerPaleta>;
-  maximumDate?: Date;
-  initialDate?: Date;
-}
-
-interface FechaPartes {
-  anio: number;
-  mes: number;
-  dia: number;
-}
-
+const DIAS = Array.from({ length: 31 }, (_, i) => i + 1);
+const MESES = Array.from({ length: 12 }, (_, i) => i + 1);
+interface FechaPartes { anio: number; mes: number; dia: number; }
 type ColumnaFecha = keyof FechaPartes;
-
-const crearFechaTexto = ({ anio, mes, dia }: FechaPartes) =>
-  `${String(anio).padStart(4, '0')}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
-
-const leerFecha = (valor: string): FechaPartes | null => {
-  const resultado = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor);
-  if (!resultado) return null;
-  const partes = { anio: Number(resultado[1]), mes: Number(resultado[2]), dia: Number(resultado[3]) };
-  const diasMes = new Date(partes.anio, partes.mes, 0).getDate();
-  return partes.mes >= 1 && partes.mes <= 12 && partes.dia >= 1 && partes.dia <= diasMes ? partes : null;
-};
-
+interface Props { value: string; onChange: (fecha: string) => void; onCancel?: () => void; paleta: ReturnType<typeof obtenerPaleta>; maximumDate?: Date; initialDate?: Date; }
+const crearFechaTexto = (f: FechaPartes) => `${f.anio}-${String(f.mes).padStart(2, '0')}-${String(f.dia).padStart(2, '0')}`;
+const partes = (d: Date): FechaPartes => ({ anio: d.getFullYear(), mes: d.getMonth() + 1, dia: d.getDate() });
 const diasEnMes = (anio: number, mes: number) => new Date(anio, mes, 0).getDate();
-const baseColumna = (columna: ColumnaFecha) => columna === 'anio' ? ANIO_MINIMO : 1;
-
+export function limitarFecha(fecha: FechaPartes, maximo?: FechaPartes): FechaPartes {
+  const anio = Math.max(ANIO_MINIMO, Math.min(maximo?.anio ?? ANIO_MAXIMO, fecha.anio));
+  const mes = Math.max(1, Math.min(12, maximo && anio === maximo.anio ? Math.min(maximo.mes, fecha.mes) : fecha.mes));
+  const dia = Math.max(1, Math.min(fecha.dia, diasEnMes(anio, mes), maximo && anio === maximo.anio && mes === maximo.mes ? maximo.dia : 31));
+  return { anio, mes, dia };
+}
 export default function SelectorCalendario({ value, onChange, onCancel, paleta, maximumDate, initialDate }: Props) {
-  const { usuarioActual } = useAuth();
-  const estilos = useMemo(() => crearStyles(paleta), [paleta]);
-  const anioScroll = useRef<React.ElementRef<typeof ScrollView>>(null);
-  const mesScroll = useRef<React.ElementRef<typeof ScrollView>>(null);
-  const diaScroll = useRef<React.ElementRef<typeof ScrollView>>(null);
-  const referencias = useMemo(() => ({ anio: anioScroll, mes: mesScroll, dia: diaScroll }), [anioScroll, mesScroll, diaScroll]);
-  const valoresIniciales = leerFecha(value)
-    ?? (initialDate ? { anio: initialDate.getFullYear(), mes: initialDate.getMonth() + 1, dia: initialDate.getDate() } : null)
-    ?? (() => {
-      const hoy = new Date();
-      return { anio: hoy.getFullYear(), mes: hoy.getMonth() + 1, dia: hoy.getDate() };
-    })();
-  const maximo = maximumDate
-    ? { anio: maximumDate.getFullYear(), mes: maximumDate.getMonth() + 1, dia: maximumDate.getDate() }
-    : null;
-  const limitarFecha = (fecha: FechaPartes): FechaPartes => {
-    const dia = Math.min(fecha.dia, diasEnMes(fecha.anio, fecha.mes));
-    const limitada = { ...fecha, dia };
-    return maximo && crearFechaTexto(limitada) > crearFechaTexto(maximo) ? { ...maximo } : limitada;
-  };
-  const [borrador, setBorrador] = useState(() => limitarFecha(valoresIniciales));
-  const indiceProcesado = useRef<FechaPartes>({ ...borrador });
-  const indiceHaptico = useRef<FechaPartes>({ ...borrador });
-  const desplazamientos = useRef<Record<ColumnaFecha, number>>({
-    anio: (borrador.anio - ANIO_MINIMO) * ALTURA_ITEM,
-    mes: (borrador.mes - 1) * ALTURA_ITEM,
-    dia: (borrador.dia - 1) * ALTURA_ITEM,
+  const maximo = maximumDate ? partes(maximumDate) : undefined;
+  const [borrador, setBorrador] = useState(() => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    return limitarFecha(m ? { anio: Number(m[1]), mes: Number(m[2]), dia: Number(m[3]) } : partes(initialDate ?? new Date()), maximo);
   });
-  const ruedaActiva = useRef<Record<ColumnaFecha, boolean>>({ anio: false, mes: false, dia: false });
-  const temporizadores = useRef<Partial<Record<ColumnaFecha, ReturnType<typeof setTimeout>>>>({});
+  const seleccion = useRef(borrador);
+  const movimientos = useRef(new Set<ColumnaFecha>());
+  const [moviendo, setMoviendo] = useState(false);
   const [modoManual, setModoManual] = useState(false);
-  const [fechaManual, setFechaManual] = useState({
-    dia: String(borrador.dia).padStart(2, '0'),
-    mes: String(borrador.mes).padStart(2, '0'),
-    anio: String(borrador.anio),
-  });
+  const [fechaManual, setFechaManual] = useState({ dia: String(borrador.dia).padStart(2, '0'), mes: String(borrador.mes).padStart(2, '0'), anio: String(borrador.anio) });
   const [fechaManualInvalida, setFechaManualInvalida] = useState(false);
-
-  const cancelarFinRueda = (columna: ColumnaFecha) => {
-    const temporizador = temporizadores.current[columna];
-    if (temporizador) clearTimeout(temporizador);
-    delete temporizadores.current[columna];
+  const estilos = crearStyles(paleta);
+  const [anios] = useState(() => Array.from({ length: (maximo?.anio ?? ANIO_MAXIMO) - ANIO_MINIMO + 1 }, (_, i) => ANIO_MINIMO + i));
+  const actualizar = (columna: ColumnaFecha, valor: number) => {
+    // Combinar con la selección más reciente, aunque otra rueda termine en el mismo fotograma.
+    seleccion.current = { ...seleccion.current, [columna]: valor };
+    setBorrador(limitarFecha(seleccion.current, maximo));
   };
-
-  const iniciarRueda = (columna: ColumnaFecha) => {
-    cancelarFinRueda(columna);
-    ruedaActiva.current[columna] = true;
+  const mover = (columna: ColumnaFecha, activa: boolean) => {
+    if (activa) movimientos.current.add(columna); else movimientos.current.delete(columna);
+    setMoviendo(movimientos.current.size > 0);
+    if (movimientos.current.size === 0) seleccion.current = limitarFecha(seleccion.current, maximo);
   };
-
-  const finalizarRueda = (columna: ColumnaFecha) => {
-    cancelarFinRueda(columna);
-    ruedaActiva.current[columna] = false;
-  };
-
-  const aplicarDesplazamientoFinal = (columna: ColumnaFecha) => {
-    const indice = Math.max(0, Math.min(
-      valoresPorColumna[columna].length - 1,
-      Math.round(desplazamientos.current[columna] / ALTURA_ITEM),
-    ));
-    actualizarColumna(columna, indice + baseColumna(columna));
-  };
-
-  const programarFinRueda = (columna: ColumnaFecha) => {
-    cancelarFinRueda(columna);
-    temporizadores.current[columna] = setTimeout(() => {
-      aplicarDesplazamientoFinal(columna);
-      finalizarRueda(columna);
-    }, 450);
-  };
-
-  useEffect(() => () => {
-    Object.values(temporizadores.current).forEach(temporizador => {
-      if (temporizador) clearTimeout(temporizador);
-    });
-  }, []);
-
-  useEffect(() => {
-    (Object.keys(referencias) as ColumnaFecha[]).forEach(columna => {
-      if (!ruedaActiva.current[columna]) {
-        const desplazamiento = (borrador[columna] - baseColumna(columna)) * ALTURA_ITEM;
-        desplazamientos.current[columna] = desplazamiento;
-        referencias[columna].current?.scrollTo({ y: desplazamiento, animated: false });
-      }
-    });
-  }, [borrador, referencias]);
-
-  const maxDiaPermitido = (anio: number, mes: number) => {
-    const limiteMes = diasEnMes(anio, mes);
-    if (!maximo || anio < maximo.anio || (anio === maximo.anio && mes < maximo.mes)) return limiteMes;
-    if (anio === maximo.anio && mes === maximo.mes) return Math.min(limiteMes, maximo.dia);
-    return 0;
-  };
-
-  const actualizarColumna = (columna: ColumnaFecha, valor: number) => {
-    let siguiente: FechaPartes = { ...indiceProcesado.current, [columna]: valor };
-    siguiente.dia = Math.min(siguiente.dia, diasEnMes(siguiente.anio, siguiente.mes));
-    if (maximo && crearFechaTexto(siguiente) > crearFechaTexto(maximo)) {
-      siguiente = { ...maximo };
-    }
-
-    const anterior = indiceProcesado.current;
-    if (anterior[columna] === siguiente[columna] && anterior.dia === siguiente.dia
-      && anterior.mes === siguiente.mes && anterior.anio === siguiente.anio) return;
-    indiceProcesado.current = siguiente;
-    setBorrador(siguiente);
-
-    if (indiceHaptico.current[columna] !== siguiente[columna]) {
-      reproducirHaptico(usuarioActual?.intensidadHaptica ?? 'baja');
-      indiceHaptico.current[columna] = siguiente[columna];
-    }
-    (Object.keys(referencias) as ColumnaFecha[]).forEach(nombre => {
-      if (nombre !== columna && siguiente[nombre] !== anterior[nombre]) {
-        const desplazamiento = (siguiente[nombre] - baseColumna(nombre)) * ALTURA_ITEM;
-        desplazamientos.current[nombre] = desplazamiento;
-        referencias[nombre].current?.scrollTo({ y: desplazamiento, animated: false });
-        indiceHaptico.current[nombre] = siguiente[nombre];
-      }
-    });
-  };
-
-  const valoresPorColumna: Record<ColumnaFecha, number[]> = {
-    anio: ANIOS.filter(anio => !maximo || anio <= maximo.anio),
-    mes: Array.from({ length: 12 }, (_, i) => i + 1)
-      .filter(mes => !maximo || borrador.anio < maximo.anio || mes <= maximo.mes),
-    dia: DIAS.filter(dia => dia <= maxDiaPermitido(borrador.anio, borrador.mes)),
-  };
-  const textoVistaPrevia = `${String(borrador.dia).padStart(2, '0')} / ${String(borrador.mes).padStart(2, '0')} / ${borrador.anio}`;
-  const cambiarFechaManual = (columna: ColumnaFecha, texto: string) => {
-    const maxLength = columna === 'anio' ? 4 : 2;
-    const digitos = texto.replace(/\D/g, '').slice(0, maxLength);
-    const siguienteManual = { ...fechaManual, [columna]: digitos };
-    setFechaManual(siguienteManual);
-    const dia = Number(siguienteManual.dia);
-    const mes = Number(siguienteManual.mes);
-    const anio = Number(siguienteManual.anio);
-    const candidata = { anio, mes, dia };
-    const valida = siguienteManual.dia.length === 2
-      && siguienteManual.mes.length === 2
-      && siguienteManual.anio.length === 4
-      && anio >= ANIO_MINIMO && anio <= ANIO_MAXIMO
-      && mes >= 1 && mes <= 12
-      && dia >= 1 && dia <= diasEnMes(anio, mes)
+  const cambiarManual = (columna: ColumnaFecha, texto: string) => {
+    const siguiente = { ...fechaManual, [columna]: texto.replace(/\D/g, '').slice(0, columna === 'anio' ? 4 : 2) };
+    setFechaManual(siguiente);
+    const candidata = { dia: Number(siguiente.dia), mes: Number(siguiente.mes), anio: Number(siguiente.anio) };
+    const valida = siguiente.dia.length > 0 && siguiente.mes.length > 0 && siguiente.anio.length === 4
+      && candidata.anio >= ANIO_MINIMO && candidata.anio <= ANIO_MAXIMO && candidata.mes >= 1 && candidata.mes <= 12
+      && candidata.dia >= 1 && candidata.dia <= diasEnMes(candidata.anio, candidata.mes)
       && (!maximo || crearFechaTexto(candidata) <= crearFechaTexto(maximo));
     setFechaManualInvalida(!valida);
-    if (!valida) return;
-
-    indiceProcesado.current = candidata;
-    setBorrador(candidata);
-    (Object.keys(referencias) as ColumnaFecha[]).forEach(nombre => {
-      const desplazamiento = (candidata[nombre] - baseColumna(nombre)) * ALTURA_ITEM;
-      desplazamientos.current[nombre] = desplazamiento;
-      referencias[nombre].current?.scrollTo({ y: desplazamiento, animated: false });
-    });
+    if (valida) { seleccion.current = candidata; setBorrador(candidata); }
   };
-
-  const renderRueda = (columna: ColumnaFecha, etiqueta: string) => {
-    const valores = valoresPorColumna[columna];
-    const desplazamientoInicial = baseColumna(columna);
-    return (
-      <View key={columna} style={estilos.columna}>
-        <Text style={estilos.etiquetaColumna}>{etiqueta}</Text>
-        <View style={estilos.ruedaContenedor}>
-          <ScrollView
-            ref={referencias[columna]}
-            style={estilos.rueda}
-            contentContainerStyle={estilos.contenidoRueda}
-            showsVerticalScrollIndicator={false}
-            nestedScrollEnabled
-            bounces={false}
-            snapToInterval={ALTURA_ITEM}
-            snapToAlignment="start"
-            decelerationRate="fast"
-            onScrollBeginDrag={() => iniciarRueda(columna)}
-            onMomentumScrollBegin={() => iniciarRueda(columna)}
-            onScroll={evento => {
-              desplazamientos.current[columna] = Math.max(0, evento.nativeEvent.contentOffset.y);
-            }}
-            onScrollEndDrag={evento => {
-              desplazamientos.current[columna] = Math.max(0, evento.nativeEvent.contentOffset.y);
-              aplicarDesplazamientoFinal(columna);
-              programarFinRueda(columna);
-            }}
-            onMomentumScrollEnd={evento => {
-              desplazamientos.current[columna] = Math.max(0, evento.nativeEvent.contentOffset.y);
-              aplicarDesplazamientoFinal(columna);
-              finalizarRueda(columna);
-            }}
-          >
-            {valores.map(opcion => {
-              return (
-                <TouchableHaptico
-                  key={opcion}
-                  style={estilos.itemRueda}
-                  onPress={() => {
-                    iniciarRueda(columna);
-                    desplazamientos.current[columna] = (opcion - desplazamientoInicial) * ALTURA_ITEM;
-                    referencias[columna].current?.scrollTo({ y: desplazamientos.current[columna], animated: true });
-                    actualizarColumna(columna, opcion);
-                    programarFinRueda(columna);
-                  }}
-                  activeOpacity={1}
-                  intensidadHaptica="desactivada"
-                  accessibilityRole="button"
-                  accessibilityLabel={`${etiqueta} ${String(opcion).padStart(2, '0')}`}
-                  accessibilityState={{ selected: borrador[columna] === opcion }}
-                >
-                  <Text style={[
-                    estilos.textoRueda,
-                    borrador[columna] === opcion && estilos.textoRuedaSeleccionado,
-                  ]}>
-                    {String(opcion).padStart(columna === 'anio' ? 4 : 2, '0')}
-                  </Text>
-                </TouchableHaptico>
-              );
-            })}
-          </ScrollView>
-          <View pointerEvents="none" style={estilos.seleccionRueda} />
-        </View>
-      </View>
-    );
-  };
-
-  return (
-    <View style={estilos.contenedor}>
-      <View style={estilos.vistaPrevia}>
-        <Text style={estilos.textoVistaPrevia}>{textoVistaPrevia}</Text>
-        <TouchableHaptico
-          style={estilos.botonModo}
-          onPress={() => {
-            setModoManual(actual => !actual);
-            setFechaManual({
-              dia: String(borrador.dia).padStart(2, '0'),
-              mes: String(borrador.mes).padStart(2, '0'),
-              anio: String(borrador.anio),
-            });
-            setFechaManualInvalida(false);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={modoManual ? 'Elegir fecha con ruedas' : 'Escribir fecha manualmente'}
-        >
-          <Ionicons name={modoManual ? 'calendar-outline' : 'keypad-outline'} size={19} color={paleta.textoSecundario} />
-        </TouchableHaptico>
-      </View>
-      {modoManual ? (
-        <View>
-          <View style={estilos.entradaManual}>
-            <TextInput
-              style={[estilos.campoManual, fechaManualInvalida && estilos.campoManualInvalido]}
-              value={fechaManual.dia}
-              onChangeText={texto => cambiarFechaManual('dia', texto)}
-              placeholder="DD"
-              placeholderTextColor={paleta.textoSecundario}
-              keyboardType="number-pad"
-              maxLength={2}
-              selectTextOnFocus
-              accessibilityLabel="Día"
-            />
-            <Text style={estilos.separadorManual}>/</Text>
-            <TextInput
-              style={[estilos.campoManual, fechaManualInvalida && estilos.campoManualInvalido]}
-              value={fechaManual.mes}
-              onChangeText={texto => cambiarFechaManual('mes', texto)}
-              placeholder="MM"
-              placeholderTextColor={paleta.textoSecundario}
-              keyboardType="number-pad"
-              maxLength={2}
-              selectTextOnFocus
-              accessibilityLabel="Mes"
-            />
-            <Text style={estilos.separadorManual}>/</Text>
-            <TextInput
-              style={[estilos.campoManual, estilos.campoAnioManual, fechaManualInvalida && estilos.campoManualInvalido]}
-              value={fechaManual.anio}
-              onChangeText={texto => cambiarFechaManual('anio', texto)}
-              placeholder="AAAA"
-              placeholderTextColor={paleta.textoSecundario}
-              keyboardType="number-pad"
-              maxLength={4}
-              selectTextOnFocus
-              accessibilityLabel="Año"
-            />
-          </View>
-          {fechaManualInvalida && Object.values(fechaManual).some(Boolean) ? <Text style={estilos.errorManual}>Escribe una fecha válida{maximo ? ' que no sea futura' : ''}.</Text> : null}
-        </View>
-      ) : (
-        <View style={estilos.ruedas}>
-          {renderRueda('dia', 'Día')}
-          {renderRueda('mes', 'Mes')}
-          {renderRueda('anio', 'Año')}
-        </View>
-      )}
-      <View style={estilos.pie}>
-        <TouchableHaptico style={estilos.botonCancelar} onPress={onCancel} accessibilityRole="button">
-          <Text style={estilos.textoBotonCancelar}>Cancelar</Text>
-        </TouchableHaptico>
-        <TouchableHaptico
-          style={[estilos.botonEstablecer, modoManual && fechaManualInvalida && estilos.botonEstablecerDeshabilitado]}
-          onPress={() => {
-            if (modoManual && fechaManualInvalida) return;
-            onChange(crearFechaTexto(borrador));
-          }}
-          disabled={modoManual && fechaManualInvalida}
-          accessibilityRole="button"
-        >
-          <Text style={estilos.textoBotonEstablecer}>Establecer</Text>
-        </TouchableHaptico>
-      </View>
+  return <View style={estilos.contenedor}>
+    <View style={estilos.vistaPrevia}>
+      <Text style={estilos.textoVistaPrevia}>{String(borrador.dia).padStart(2, '0')} / {String(borrador.mes).padStart(2, '0')} / {borrador.anio}</Text>
+      <TouchableHaptico style={estilos.botonModo} disabled={moviendo} accessibilityRole="button" accessibilityLabel={modoManual ? 'Elegir fecha con ruedas' : 'Escribir fecha manualmente'}
+        onPress={() => { setModoManual(!modoManual); setFechaManual({ dia: String(borrador.dia).padStart(2, '0'), mes: String(borrador.mes).padStart(2, '0'), anio: String(borrador.anio) }); setFechaManualInvalida(false); }}>
+        <Ionicons name={modoManual ? 'calendar-outline' : 'keypad-outline'} size={19} color={paleta.textoSecundario} />
+      </TouchableHaptico>
     </View>
-  );
+    {modoManual ? <View>
+      <View style={estilos.entradaManual}>
+        {(['dia', 'mes', 'anio'] as ColumnaFecha[]).map(c => <TextInput key={c} style={[estilos.campoManual, c === 'anio' && estilos.campoAnioManual, fechaManualInvalida && estilos.campoManualInvalido]} value={fechaManual[c]} keyboardType="number-pad" maxLength={c === 'anio' ? 4 : 2} accessibilityLabel={c === 'anio' ? 'Año' : c === 'mes' ? 'Mes' : 'Día'} onChangeText={t => cambiarManual(c, t)} />)}
+      </View>
+      {fechaManualInvalida ? <Text accessibilityRole="alert" style={estilos.errorManual}>Escribe una fecha válida{maximo ? ' que no sea futura' : ''}.</Text> : null}
+    </View> : <View style={estilos.ruedas}>
+      {(['dia', 'mes', 'anio'] as ColumnaFecha[]).map(c => <View key={c} style={estilos.columna}>
+        <Text style={estilos.etiquetaColumna}>{c === 'dia' ? 'Día' : c === 'mes' ? 'Mes' : 'Año'}</Text>
+        <RuedaSelector valores={c === 'dia' ? DIAS : c === 'mes' ? MESES : anios} value={borrador[c]} etiqueta={c === 'dia' ? 'Día' : c === 'mes' ? 'Mes' : 'Año'} paleta={paleta} onChange={v => actualizar(c, v)} onInteractionChange={a => mover(c, a)} />
+      </View>)}
+    </View>}
+    <Text style={estilos.etiquetaColumna}>{moviendo ? 'Seleccionando…' : ' '}</Text>
+    <View style={estilos.pie}>
+      <TouchableHaptico style={estilos.botonCancelar} onPress={onCancel} accessibilityRole="button"><Text style={estilos.textoBotonCancelar}>Cancelar</Text></TouchableHaptico>
+      <TouchableHaptico style={[estilos.botonEstablecer, (moviendo || fechaManualInvalida) && estilos.botonEstablecerDeshabilitado]} disabled={moviendo || fechaManualInvalida} accessibilityRole="button"
+        onPress={() => onChange(crearFechaTexto(limitarFecha(seleccion.current, maximo)))}><Text style={estilos.textoBotonEstablecer}>Establecer</Text></TouchableHaptico>
+    </View>
+  </View>;
 }
-
 const crearStyles = (paleta: ReturnType<typeof obtenerPaleta>) => StyleSheet.create({
   contenedor: { marginBottom: 14, padding: 12, backgroundColor: paleta.tarjeta, borderRadius: 16, borderWidth: 1, borderColor: paleta.borde },
   vistaPrevia: { height: 42, borderRadius: 10, borderWidth: 1, borderColor: paleta.primaria, backgroundColor: paleta.inputFondo, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, marginBottom: 12 },

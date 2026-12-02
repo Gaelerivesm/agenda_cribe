@@ -47,7 +47,9 @@ La UI web de login y registro se abrio con Expo SDK 58. Tras confirmar que la mi
 | Storage local | Verificado en ejecucion previa; propietarios operaron en su ruta y anon/el otro usuario fueron denegados. |
 | Auth/UI remoto | Dos cuentas sinteticas registradas; sesion y carga de perfil de A y B verificadas desde web. |
 | CRUD y aislamiento remoto | Paciente A: alta/edicion; cita A: alta/lectura y actualizacion de notas. B ve cero datos y PostgREST devuelve 200 con cero filas al consultar los IDs de A. |
-| Borrado/limpieza remota | No verificado; los registros sinteticos y las dos cuentas Auth permanecen para limpieza posterior. |
+| Borrado/limpieza remota | Borrado individual desde UI; paciente con dos citas/notas eliminado por cascada. Auth B pasó de 1 perfil/6 pacientes/6 citas a cero. Tres cuentas sintéticas y sus objetos eliminados; cinco conteos finales remotos en cero. |
 | Stack | Postgres/Auth/Storage operativos; PostgREST no se inició por etiqueta de imagen inexistente `v17.1`. |
 
-La prueba efectiva de Storage fue local. No se cargaron fixtures al proyecto remoto; las dos cuentas y los registros indicados arriba son datos sinteticos de prueba y siguen pendientes de limpieza.
+Storage remoto: foto subida desde Perfil, URL firmada HTTP 200 (393493 bytes), imagen persistente al recargar, quitada desde UI y ausencia tras recargar. B: lista vacía, firma/descarga 404, sobrescritura 403, borrado sin filas; A conservó su foto. Anónimo: descarga 404. Las pruebas remotas usaron únicamente datos sintéticos, ya limpiados.
+
+Fallo de red: una instancia temporal de Expo usó un proxy local hacia el mismo proyecto, que cortó los sockets de datos y luego todos los endpoints. Se recargó la página sin conexión, se verificó la capa de error, se restauró el tráfico y Reintentar recuperó el paciente desde Supabase en ambos casos. El proxy y su configuración no forman parte de la app publicada.
